@@ -15,8 +15,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             DispatchQueue.main.async { self?.showStoreProblem(problem) }
         }
         statusBar.setup()
+        LoginItemManager.askOnce()  // vor der Tastatur, sonst überlagern sich zwei Dialoge
         keyboardMonitor.start()
-        LoginItemManager.enable()
         Updater.checkOnLaunch()
     }
 
