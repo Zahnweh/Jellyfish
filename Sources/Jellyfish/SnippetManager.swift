@@ -5,8 +5,13 @@ extension Notification.Name {
 }
 
 class SnippetManager {
-    static let shared = SnippetManager()
+    /// Tests ersetzen das vor dem ersten Zugriff auf `shared`, damit sie nie
+    /// echte Bausteine lesen oder schreiben.
+    static var makeShared: () -> SnippetManager = { SnippetManager() }
+    static let shared = makeShared()
 
+    private let defaults: UserDefaults
+    private let supportDirectory: URL
     private let syncFolderKey = "syncFolderPath"
     private let teamFolderKey = "teamFolderPath"
     private var isSaving = false
@@ -16,12 +21,12 @@ class SnippetManager {
     // MARK: - Configured paths
 
     var syncFolderURL: URL? {
-        guard let path = UserDefaults.standard.string(forKey: syncFolderKey) else { return nil }
+        guard let path = defaults.string(forKey: syncFolderKey) else { return nil }
         return URL(fileURLWithPath: path)
     }
 
     var teamFolderURL: URL? {
-        guard let path = UserDefaults.standard.string(forKey: teamFolderKey) else { return nil }
+        guard let path = defaults.string(forKey: teamFolderKey) else { return nil }
         return URL(fileURLWithPath: path)
     }
 
@@ -30,10 +35,8 @@ class SnippetManager {
             try? FileManager.default.createDirectory(at: sync, withIntermediateDirectories: true)
             return sync
         }
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = support.appendingPathComponent("Jellyfish", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        try? FileManager.default.createDirectory(at: supportDirectory, withIntermediateDirectories: true)
+        return supportDirectory
     }
 
     private var storageURL: URL  { personalDirectory.appendingPathComponent("snippets.json") }
@@ -47,7 +50,14 @@ class SnippetManager {
     var snippets: [Snippet] = []
     var folders: [SnippetFolder] = []
 
-    private init() {
+    private static var defaultSupportDirectory: URL {
+        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+            .appendingPathComponent("Jellyfish", isDirectory: true)
+    }
+
+    init(defaults: UserDefaults = .standard, supportDirectory: URL? = nil) {
+        self.defaults = defaults
+        self.supportDirectory = supportDirectory ?? Self.defaultSupportDirectory
         load()
         startWatching()
     }
@@ -141,9 +151,9 @@ class SnippetManager {
         let currentFolders = folders
 
         if let url = url {
-            UserDefaults.standard.set(url.path, forKey: syncFolderKey)
+            defaults.set(url.path, forKey: syncFolderKey)
         } else {
-            UserDefaults.standard.removeObject(forKey: syncFolderKey)
+            defaults.removeObject(forKey: syncFolderKey)
         }
 
         if FileManager.default.fileExists(atPath: storageURL.path) {
@@ -160,9 +170,9 @@ class SnippetManager {
 
     func setTeamFolder(_ url: URL?) {
         if let url = url {
-            UserDefaults.standard.set(url.path, forKey: teamFolderKey)
+            defaults.set(url.path, forKey: teamFolderKey)
         } else {
-            UserDefaults.standard.removeObject(forKey: teamFolderKey)
+            defaults.removeObject(forKey: teamFolderKey)
             // Remove shared flag from all folders
             for i in folders.indices { folders[i].isShared = false }
         }
@@ -175,6 +185,9 @@ class SnippetManager {
     // MARK: - Toggle shared
 
     func toggleShared(folderId: UUID) {
+        // Ohne Team-Ordner gäbe es kein Ziel: save() würde den Ordner aus der
+        // persönlichen Datei nehmen und nirgends wieder ablegen.
+        guard teamFolderURL != nil else { return }
         guard let idx = folders.firstIndex(where: { $0.id == folderId }) else { return }
         let nowShared = !folders[idx].isShared
         folders[idx].isShared = nowShared

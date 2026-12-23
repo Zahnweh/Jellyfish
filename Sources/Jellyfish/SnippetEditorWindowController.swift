@@ -246,6 +246,8 @@ final class FolderViewController: NSViewController {
         deleteItem.target = self
 
         let menu = NSMenu()
+        // Sonst schaltet AppKit die in menuNeedsUpdate gesperrten Einträge wieder frei.
+        menu.autoenablesItems = false
         menu.addItem(subfolderItem)
         menu.addItem(renameItem)
         menu.addItem(.separator())
