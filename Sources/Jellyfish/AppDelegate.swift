@@ -8,7 +8,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         AppDelegate.shared = self
-        stripQuarantine()
+        Self.stripQuarantine(from: Bundle.main.bundleURL)
         NSApp.setActivationPolicy(.accessory)
         SnippetManager.shared.onProblem = { [weak self] problem in
             // Nicht mitten im Laden oder Speichern blockieren
@@ -39,14 +39,11 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
     // TCC persistiert Input-Monitoring-Grants nicht für quarantined Apps.
     // Sparkle hat das früher automatisch bereinigt; ohne Sparkle muss die App es selbst tun.
-    private func stripQuarantine() {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/xattr")
-        task.arguments = ["-dr", "com.apple.quarantine", Bundle.main.bundlePath]
-        task.standardOutput = FileHandle.nullDevice
-        task.standardError = FileHandle.nullDevice
-        try? task.run()
-        task.waitUntilExit()
+    static func stripQuarantine(from bundle: URL) {
+        let contents = FileManager.default.enumerator(at: bundle, includingPropertiesForKeys: nil)
+        for url in [bundle] + (contents?.compactMap { $0 as? URL } ?? []) {
+            removexattr(url.path, "com.apple.quarantine", XATTR_NOFOLLOW)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

@@ -457,15 +457,14 @@ class KeyboardMonitor {
         alert.addButton(withTitle: "Jetzt neu starten")
         alert.runModal()
 
-        let quoted = "'" + Bundle.main.bundleURL.path
-            .replacingOccurrences(of: "'", with: "'\\''") + "'"
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 0.5 && open \(quoted)"]
-        task.standardOutput = FileHandle.nullDevice
-        task.standardError = FileHandle.nullDevice
-        try? task.run()
-        NSApp.terminate(nil)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+            DispatchQueue.main.async {
+                if let error { NSLog("[HotKey] Neustart fehlgeschlagen: %@", error.localizedDescription) }
+                NSApp.terminate(nil)
+            }
+        }
     }
 }
 
