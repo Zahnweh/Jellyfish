@@ -2,8 +2,9 @@ APP_NAME     := Jellyfish
 APP_VERSION  := 2.5.5
 BUILD_NUMBER := 19
 BUNDLE_ID    := de.extragroup.jellyfish
-ARCH         := $(shell uname -m)
-BUILD_DIR    := .build/$(ARCH)-apple-macosx/release
+# Ohne diese Angabe trägt Swift ab Xcode 27 macOS 13 als SDK ein.
+SDK_VERSION  := $(shell xcrun --sdk macosx --show-sdk-version)
+BUILD_FLAGS  := -c release -Xlinker -platform_version -Xlinker macos -Xlinker 13.0 -Xlinker $(SDK_VERSION)
 # Bundle außerhalb des (File-Provider-synchronisierten) Projektordners bauen,
 # sonst scheitert codesign an com.apple.fileprovider-Attributen.
 STAGE_DIR    := $(or $(TMPDIR),/tmp)/jellyfish-build
@@ -17,7 +18,7 @@ all: release
 
 # ── Build ──────────────────────────────────────────────────────────────────────
 release:
-	swift build -c release
+	swift build $(BUILD_FLAGS)
 	@$(MAKE) --no-print-directory bundle
 
 # ── Bundle ─────────────────────────────────────────────────────────────────────
@@ -26,20 +27,15 @@ bundle:
 	@mkdir -p build
 	@mkdir -p "$(CONTENTS)/MacOS" "$(CONTENTS)/Resources"
 
-	cp "$(BUILD_DIR)/$(APP_NAME)" "$(CONTENTS)/MacOS/$(APP_NAME)"
+	@# Der Ausgabeordner hängt von der Swift-Version ab, deshalb Swift selbst fragen.
+	BIN=$$(swift build $(BUILD_FLAGS) --show-bin-path) && cp "$$BIN/$(APP_NAME)" "$(CONTENTS)/MacOS/$(APP_NAME)"
 
 	xcrun actool Resources/AppIcon.icon --compile "$(CONTENTS)/Resources" \
 		--platform macosx --minimum-deployment-target 26.0 --app-icon AppIcon \
 		--output-partial-info-plist /dev/null >/dev/null
 	cp "Sources/Jellyfish/StatusBarTemplate@2x.png" "$(CONTENTS)/Resources/"
 	cp "Sources/Jellyfish/snippets.json" "$(CONTENTS)/Resources/"
-	cp "Sources/Jellyfish/icon-clock.svg" "$(CONTENTS)/Resources/"
-	cp "Sources/Jellyfish/icon-calendar.svg" "$(CONTENTS)/Resources/"
-	cp "Sources/Jellyfish/icon-clipboard.svg" "$(CONTENTS)/Resources/"
-	cp "Sources/Jellyfish/icon-calculator.svg" "$(CONTENTS)/Resources/"
-	cp "Sources/Jellyfish/icon-optional.svg" "$(CONTENTS)/Resources/"
-	cp "Sources/Jellyfish/icon-dropdown.svg" "$(CONTENTS)/Resources/"
-	cp "Sources/Jellyfish/icon-condition.svg" "$(CONTENTS)/Resources/"
+	cp "Resources/Lucide-LICENSE.txt" "$(CONTENTS)/Resources/"
 
 	@sed \
 		-e 's/$$(APP_VERSION)/$(APP_VERSION)/g' \

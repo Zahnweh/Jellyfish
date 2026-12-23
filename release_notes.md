@@ -2,7 +2,19 @@
 
 **Wichtig für Teams:** Bitte auf allen Rechnern aktualisieren. Ältere Versionen können Änderungen anderer weiterhin überschreiben.
 
+### Neu
+- **Farbige Chips statt `{…}`**: Platzhalter erscheinen im Text als anklickbare Chips. Ein Klick öffnet den Editor, so lassen sich Datum, Uhrzeit, Datumsrechnung, Auswahl, Bedingungen und optionale Texte jederzeit nachträglich ändern
+- **Zusammengehöriges auf einen Blick**: Eine Auswahl und die Texte, die sie steuert, haben dieselbe Farbe und Nummer. Beim Darüberfahren leuchtet die ganze Gruppe auf
+- **Neue Oberfläche** für Hauptfenster, Ausfüllfenster, Schnellsuche, Einstellungen und Menüs, in Hell und Dunkel, mit Symbolen von Lucide
+
+Das Speicherformat bleibt gleich. Bestehende Bausteine und Team-Ordner funktionieren unverändert weiter.
+
 ### Bugfixes
+- **Gleiche Auswahlfelder** in einem Baustein lassen sich jetzt unabhängig voneinander beantworten
+- **Optionen mit Doppelpunkt** wie „10:00 Uhr“ werden richtig gelesen
+- **Formatierte Bausteine** mit optionalem Text ohne eigenen Inhalt werden nicht mehr beschädigt
+- **Schnellsuche**: Datumsangaben in formatierten Bausteinen werden schon im Ausfüllfenster eingesetzt
+- **Suche in langen Auswahllisten** stürzt ohne Treffer nicht mehr ab
 - **Gleichzeitiges Arbeiten im Team**: Änderungen anderer werden vor jedem Speichern Baustein für Baustein übernommen, statt überschrieben zu werden. Ändern zwei Personen denselben Baustein, gilt der zuletzt gespeicherte Stand
 - **Beschädigte oder nicht erreichbare Dateien**: Jellyfish überschreibt sie nicht mehr, sondern zeigt eine Meldung mit dem Pfad
 - **Fehler beim Speichern** werden jetzt angezeigt. Scheitert das Teilen eines Ordners, bleiben die Bausteine an ihrem bisherigen Ort

@@ -2,121 +2,69 @@ import Cocoa
 
 // MARK: - Individual result row
 
-private final class SearchResultCellView: NSView {
-    static let height: CGFloat = 44
+private final class SearchResultCellView: SurfaceView {
+    static let height: CGFloat = 50
 
     var onSelect: (() -> Void)?
-
-    private let selectionBg: NSVisualEffectView = {
-        let v = NSVisualEffectView()
-        v.material = .selection
-        v.state    = .active
-        v.isEmphasized = true
-        return v
-    }()
-    private let titleLabel   = NSTextField(labelWithString: "")
-    private let previewLabel = NSTextField(labelWithString: "")
+    var onHover: (() -> Void)?
 
     init(snippet: Snippet) {
-        super.init(frame: NSRect(x: 0, y: 0, width: SearchPanel.panelWidth, height: Self.height))
+        super.init(radius: Theme.controlRadius)
+        translatesAutoresizingMaskIntoConstraints = true
 
-        let title: String
-        if snippet.name.isEmpty {
-            title = snippet.trigger.isEmpty ? "(kein Name)" : snippet.trigger
-        } else if !snippet.trigger.isEmpty {
-            title = "\(snippet.name)  ·  \(snippet.trigger)"
-        } else {
-            title = snippet.name
-        }
-        let preview = snippet.expansion
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .replacingOccurrences(of: "\n", with: "  ")
-
-        selectionBg.frame = bounds
-        selectionBg.autoresizingMask = [.width, .height]
-        selectionBg.isHidden = true
-        addSubview(selectionBg)
-
-        titleLabel.stringValue    = title
-        titleLabel.font           = .systemFont(ofSize: 13)
-        titleLabel.lineBreakMode  = .byTruncatingTail
-        titleLabel.frame          = NSRect(x: 12, y: 24, width: SearchPanel.panelWidth - 24, height: 16)
-        addSubview(titleLabel)
-
-        previewLabel.stringValue   = preview
-        previewLabel.font          = .systemFont(ofSize: 11)
-        previewLabel.lineBreakMode = .byTruncatingTail
-        previewLabel.frame         = NSRect(x: 12, y: 6, width: SearchPanel.panelWidth - 24, height: 14)
-        addSubview(previewLabel)
-
-        setHighlighted(false)
-        addTrackingArea(NSTrackingArea(
-            rect: bounds,
-            options: [.mouseEnteredAndExited, .activeAlways],
-            owner: self
-        ))
+        let texts = snippet.listTexts
+        let titleLabel = NSTextField.label(texts.title, size: 13, weight: .medium)
+        let previewLabel = NSTextField.label(texts.preview, size: 11.5, color: Theme.muted)
+        let pill = TriggerPillView()
+        pill.text = snippet.trigger
+        [titleLabel, previewLabel, pill].forEach(addSubview)
+        NSLayoutConstraint.activate([
+            texts.preview.isEmpty ? titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor)
+                : titleLabel.topAnchor.constraint(equalTo: topAnchor, constant: 8),
+            titleLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: pill.leadingAnchor, constant: -8),
+            pill.centerYAnchor.constraint(equalTo: titleLabel.centerYAnchor),
+            pill.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -8),
+            previewLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 2),
+            previewLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            previewLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
+        ])
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                                       owner: self))
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func setHighlighted(_ on: Bool) {
-        selectionBg.isHidden = !on
-        titleLabel.textColor   = on ? .selectedMenuItemTextColor : .labelColor
-        previewLabel.textColor = on
-            ? .selectedMenuItemTextColor.withAlphaComponent(0.8)
-            : .secondaryLabelColor
-    }
+    func setHighlighted(_ on: Bool) { fill = on ? Theme.accentSoft : nil }
 
-    override func mouseEntered(with event: NSEvent) { setHighlighted(true) }
-    override func mouseExited(with event: NSEvent)  { setHighlighted(false) }
+    override func mouseEntered(with event: NSEvent) { onHover?() }
     override func mouseUp(with event: NSEvent)      { onSelect?() }
-}
-
-// MARK: - Search field (intercepts ↓ ↑ Enter Esc before the text cell sees them)
-
-private final class PanelSearchField: NSSearchField {
-    var onArrowDown: (() -> Void)?
-    var onArrowUp:   (() -> Void)?
-    var onEnter:     (() -> Void)?
-    var onEscape:    (() -> Void)?
-
-    override func keyDown(with event: NSEvent) {
-        switch event.keyCode {
-        case 125: onArrowDown?()           // ↓
-        case 126: onArrowUp?()             // ↑
-        case 36, 76: onEnter?()            // Return / numpad Enter
-        case 53:  onEscape?()              // Esc
-        default:  super.keyDown(with: event)
-        }
-    }
 }
 
 // MARK: - Search Panel
 
 // NSPanel with .nonactivatingPanel: clicking the panel does NOT activate Jellyfish,
 // so the previously focused app keeps keyboard focus → paste lands in the right window.
-// canBecomeKey = true gives the search field a standard blue focus ring and cursor.
 final class SearchPanel: NSPanel {
-    static  let panelWidth:   CGFloat = 260
-    private static let fieldH:     CGFloat = 22
-    private static let padV:       CGFloat = 11
-    private static let searchRowH: CGFloat = padV + fieldH + padV   // 44
-    private static let resultRowH: CGFloat = SearchResultCellView.height
-    private static let maxResults           = 8
+    private static let width: CGFloat = 360
+    private static let pad: CGFloat = 10
+    private static let searchRowHeight: CGFloat = pad + 30 + pad
+    private static let maxResults = 8
 
     var onSelect: ((Snippet) -> Void)?
 
-    private let searchField    = PanelSearchField()
-    private let resultContainer = NSView()
-    private var snippets:       [Snippet] = []
-    private var selectedIndex   = -1
-    private var clickMonitor:   Any?
+    private let searchBox = FieldBox(placeholder: "Baustein suchen", icon: .search, isClearable: true)
+    private let results = NSView()
+    private var cells: [SearchResultCellView] = []
+    private var snippets: [Snippet] = []
+    private var selectedIndex = -1
+    private var clickMonitor: Any?
 
     // MARK: Init
 
     init() {
         super.init(
-            contentRect: NSRect(x: 0, y: 0, width: Self.panelWidth, height: Self.searchRowH),
+            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.searchRowHeight),
             styleMask:   [.borderless, .nonactivatingPanel],
             backing:     .buffered,
             defer:       false
@@ -135,35 +83,28 @@ final class SearchPanel: NSPanel {
     // MARK: Content setup
 
     private func buildContent() {
-        // Root container (rounded corners via layer)
-        let root = NSView(frame: NSRect(x: 0, y: 0, width: Self.panelWidth, height: Self.searchRowH))
+        let root = NSVisualEffectView()
+        root.material = .menu
+        root.state = .active
         root.wantsLayer = true
-        root.layer?.cornerRadius = 10
+        root.layer?.cornerRadius = 14
+        root.layer?.cornerCurve = .continuous
         root.layer?.masksToBounds = true
 
-        let bg = NSVisualEffectView(frame: root.bounds)
-        bg.material = .menu
-        bg.state    = .active
-        bg.autoresizingMask = [.width, .height]
-        root.addSubview(bg)
-
-        // Result container (empty, filled dynamically)
-        resultContainer.frame = NSRect(x: 0, y: 0, width: Self.panelWidth, height: 0)
-        root.addSubview(resultContainer)
-
-        // Search field
-        searchField.placeholderString = "Snippet suchen…"
-        searchField.frame = NSRect(
-            x: 10, y: Self.padV,
-            width: Self.panelWidth - 20, height: Self.fieldH
-        )
-        searchField.delegate   = self
-        searchField.onArrowDown = { [weak self] in self?.moveSelection(by: +1) }
-        searchField.onArrowUp   = { [weak self] in self?.moveSelection(by: -1) }
-        searchField.onEnter     = { [weak self] in self?.confirmSelection() }
-        searchField.onEscape    = { [weak self] in self?.dismiss() }
-        root.addSubview(searchField)
-
+        searchBox.onChange = { [weak self] in self?.updateResults(query: $0) }
+        searchBox.onCommand = { [weak self] in self?.handle($0) ?? false }
+        results.translatesAutoresizingMaskIntoConstraints = false
+        root.addSubview(searchBox)
+        root.addSubview(results)
+        NSLayoutConstraint.activate([
+            searchBox.topAnchor.constraint(equalTo: root.topAnchor, constant: Self.pad),
+            searchBox.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: Self.pad),
+            searchBox.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -Self.pad),
+            results.topAnchor.constraint(equalTo: searchBox.bottomAnchor, constant: Self.pad),
+            results.leadingAnchor.constraint(equalTo: root.leadingAnchor),
+            results.trailingAnchor.constraint(equalTo: root.trailingAnchor),
+            results.bottomAnchor.constraint(equalTo: root.bottomAnchor),
+        ])
         contentView = root
     }
 
@@ -173,15 +114,15 @@ final class SearchPanel: NSPanel {
         guard let win = button.window else { return }
         let btnScreen = win.convertToScreen(button.convert(button.bounds, to: nil))
 
-        searchField.stringValue = ""
+        searchBox.text = ""
         updateResults(query: "")
 
-        let maxX = (NSScreen.main?.frame.maxX ?? 1920) - Self.panelWidth - 4
-        let x = max(4, min(btnScreen.midX - Self.panelWidth / 2, maxX))
-        setFrameOrigin(NSPoint(x: x, y: btnScreen.minY - Self.searchRowH - 6))
+        let maxX = (NSScreen.main?.frame.maxX ?? 1920) - Self.width - 4
+        let x = max(4, min(btnScreen.midX - Self.width / 2, maxX))
+        setFrameOrigin(NSPoint(x: x, y: btnScreen.minY - Self.searchRowHeight - 6))
 
         makeKeyAndOrderFront(nil)
-        makeFirstResponder(searchField)
+        makeFirstResponder(searchBox.field)
 
         clickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]
@@ -195,91 +136,66 @@ final class SearchPanel: NSPanel {
 
     // MARK: Results
 
-    private func updateResults(query: String) {
-        let q = query.trimmingCharacters(in: .whitespaces)
+    func updateResults(query: String) {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         snippets = q.isEmpty ? [] : Array(
             SnippetManager.shared.snippets.filter {
-                let ql = q.lowercased()
-                return $0.name.lowercased().contains(ql) || $0.expansion.lowercased().contains(ql)
+                $0.name.lowercased().contains(q) || $0.expansion.lowercased().contains(q)
             }.prefix(Self.maxResults)
         )
-        selectedIndex = -1
-        rebuildResultViews()
-        resize()
+        rebuildCells()
     }
 
-    private func rebuildResultViews() {
-        resultContainer.subviews.forEach { $0.removeFromSuperview() }
-        for (i, snippet) in snippets.enumerated() {
+    private func rebuildCells() {
+        cells.forEach { $0.removeFromSuperview() }
+        let rowHeight = SearchResultCellView.height
+        let resultHeight = snippets.isEmpty ? 0 : CGFloat(snippets.count) * rowHeight + 6
+
+        // Die Oberkante bleibt am Menüleisten-Symbol, das Fenster wächst nach unten.
+        var newFrame = frame
+        newFrame.size.height = Self.searchRowHeight + resultHeight
+        newFrame.origin.y += frame.height - newFrame.height
+        setFrame(newFrame, display: true)
+
+        cells = snippets.enumerated().map { i, snippet in
             let cell = SearchResultCellView(snippet: snippet)
             // In AppKit y=0 is at the bottom; first result at top → highest y value.
-            let y = CGFloat(snippets.count - 1 - i) * Self.resultRowH
-            cell.frame = NSRect(x: 0, y: y, width: Self.panelWidth, height: Self.resultRowH)
-            cell.onSelect = { [weak self] in
-                self?.dismiss()
-                self?.onSelect?(snippet)
-            }
-            resultContainer.addSubview(cell)
+            cell.frame = NSRect(x: 6, y: 6 + CGFloat(snippets.count - 1 - i) * rowHeight,
+                                width: Self.width - 12, height: rowHeight)
+            cell.onHover = { [weak self] in self?.highlight(i) }
+            cell.onSelect = { [weak self] in self?.choose(i) }
+            results.addSubview(cell)
+            return cell
         }
-    }
-
-    private func resize() {
-        let resultH = CGFloat(snippets.count) * Self.resultRowH
-        let sepH: CGFloat = snippets.isEmpty ? 0 : 1
-        let newH = Self.searchRowH + sepH + resultH
-
-        // Anchor the panel's TOP edge to the status bar button: adjust origin as height grows.
-        var pf = frame
-        pf.origin.y   -= (newH - pf.height)
-        pf.size.height = newH
-        setFrame(pf, display: true)
-
-        guard let root = contentView else { return }
-
-        // Update root + background to fill the new window size.
-        root.frame = NSRect(x: 0, y: 0, width: Self.panelWidth, height: newH)
-        root.subviews.first?.frame = root.bounds   // NSVisualEffectView background
-
-        // Search field stays visually at the TOP (high y in AppKit coords).
-        searchField.frame = NSRect(
-            x: 10, y: newH - Self.padV - Self.fieldH,
-            width: Self.panelWidth - 20, height: Self.fieldH
-        )
-
-        // Result container fills everything below the search field.
-        resultContainer.frame = NSRect(x: 0, y: sepH, width: Self.panelWidth, height: resultH)
-
-        // Separator between results and search row.
-        root.layer?.sublayers = root.layer?.sublayers?.filter { $0.name != "sep" }
-        if !snippets.isEmpty {
-            let sep = CALayer()
-            sep.name            = "sep"
-            sep.frame           = CGRect(x: 0, y: resultH, width: Self.panelWidth, height: 1)
-            sep.backgroundColor = NSColor.separatorColor.cgColor
-            root.layer?.addSublayer(sep)
-        }
+        // Der beste Treffer ist vorgewählt, damit die Eingabetaste sofort wirkt.
+        highlight(snippets.isEmpty ? -1 : 0)
     }
 
     // MARK: Keyboard navigation
 
-    private func moveSelection(by delta: Int) {
+    private func handle(_ command: Selector) -> Bool {
+        switch command {
+        case #selector(NSResponder.moveDown(_:)):        move(by: 1)
+        case #selector(NSResponder.moveUp(_:)):          move(by: -1)
+        case #selector(NSResponder.insertNewline(_:)):   choose(selectedIndex)
+        case #selector(NSResponder.cancelOperation(_:)): dismiss()
+        default: return false
+        }
+        return true
+    }
+
+    private func move(by delta: Int) {
         guard !snippets.isEmpty else { return }
-        let newIndex = max(0, min(snippets.count - 1, selectedIndex + delta))
-        highlightIndex(newIndex)
+        highlight(max(0, min(snippets.count - 1, selectedIndex + delta)))
     }
 
-    private func highlightIndex(_ index: Int) {
-        // Clear previous
-        resultContainer.subviews.compactMap { $0 as? SearchResultCellView }
-            .forEach { $0.setHighlighted(false) }
+    private func highlight(_ index: Int) {
         selectedIndex = index
-        let cell = resultContainer.subviews[snippets.count - 1 - index] as? SearchResultCellView
-        cell?.setHighlighted(true)
+        for (i, cell) in cells.enumerated() { cell.setHighlighted(i == index) }
     }
 
-    private func confirmSelection() {
-        guard selectedIndex >= 0, selectedIndex < snippets.count else { return }
-        let snippet = snippets[selectedIndex]
+    private func choose(_ index: Int) {
+        guard let snippet = snippets[safe: index] else { return }
         dismiss()
         onSelect?(snippet)
     }
@@ -287,15 +203,6 @@ final class SearchPanel: NSPanel {
     override func close() {
         dismiss()
         super.close()
-    }
-}
-
-// MARK: - SearchPanel: NSSearchFieldDelegate
-
-extension SearchPanel: NSSearchFieldDelegate {
-    func controlTextDidChange(_ obj: Notification) {
-        guard let f = obj.object as? NSSearchField else { return }
-        updateResults(query: f.stringValue)
     }
 }
 
@@ -324,34 +231,13 @@ class StatusBarController: NSObject {
     private func buildMenu() {
         menu = NSMenu()
 
-        let header = NSMenuItem(title: "Jellyfish — Snippets", action: nil, keyEquivalent: "")
-        header.isEnabled = false
-        menu.addItem(header)
-
-        let openItem = NSMenuItem(title: "Jellyfish öffnen", action: #selector(openApp), keyEquivalent: "")
-        openItem.target = self
-        menu.addItem(openItem)
-
+        menu.addItem(NSMenuItem("Jellyfish öffnen", icon: .appWindow, action: #selector(manageSnippets), target: self, key: "o"))
+        menu.addItem(NSMenuItem("Neuer Baustein …", icon: .plus, action: #selector(addSnippet), target: self, key: "n"))
         menu.addItem(.separator())
-
-        let addItem = NSMenuItem(title: "Snippet hinzufügen…", action: #selector(addSnippet), keyEquivalent: "n")
-        addItem.target = self
-        menu.addItem(addItem)
-
-        let editItem = NSMenuItem(title: "Snippets verwalten…", action: #selector(manageSnippets), keyEquivalent: ",")
-        editItem.target = self
-        menu.addItem(editItem)
-
+        menu.addItem(NSMenuItem("Einstellungen …", icon: .settings, action: #selector(openPreferences), target: self, key: ","))
+        menu.addItem(NSMenuItem("Nach Updates suchen …", icon: .refreshCw, action: #selector(checkForUpdates), target: self))
         menu.addItem(.separator())
-
-        let updateItem = NSMenuItem(title: "Nach Updates suchen…", action: #selector(checkForUpdates), keyEquivalent: "")
-        updateItem.target = self
-        menu.addItem(updateItem)
-
-        let quitItem = NSMenuItem(title: "Jellyfish beenden",
-                                  action: #selector(NSApplication.terminate(_:)),
-                                  keyEquivalent: "q")
-        menu.addItem(quitItem)
+        menu.addItem(NSMenuItem("Jellyfish beenden", icon: .power, action: #selector(NSApplication.terminate(_:)), key: "q"))
     }
 
     @objc private func statusBarButtonClicked(_ sender: NSStatusBarButton) {
@@ -388,7 +274,7 @@ class StatusBarController: NSObject {
 
     private func menuBarIcon() -> NSImage {
         let targetSize = NSSize(width: 19, height: 19)
-        let fallback = NSImage(systemSymbolName: "bolt.fill", accessibilityDescription: "Jellyfish")!
+        let fallback = LucideIcon.zap.image(size: 18, description: "Jellyfish")
 
         guard let url = Bundle.main.url(forResource: "StatusBarTemplate@2x", withExtension: "png"),
               let source = NSImage(contentsOf: url) else { return fallback }
@@ -413,8 +299,8 @@ class StatusBarController: NSObject {
 
     // MARK: - Actions
 
-    @objc private func openApp()         { SnippetEditorWindowController.shared.showManageMode() }
     @objc private func addSnippet()      { SnippetEditorWindowController.shared.showAddMode() }
     @objc private func manageSnippets()  { SnippetEditorWindowController.shared.showManageMode() }
+    @objc private func openPreferences() { PreferencesWindowController.shared.show() }
     @objc private func checkForUpdates() { Updater.checkManually() }
 }

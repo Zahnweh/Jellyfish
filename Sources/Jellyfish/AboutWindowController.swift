@@ -1,4 +1,5 @@
 import Cocoa
+import SwiftUI
 
 final class AboutWindowController: NSObject {
     static let shared = AboutWindowController()
@@ -12,83 +13,42 @@ final class AboutWindowController: NSObject {
     }
 
     private func buildWindow() {
-        let pad: CGFloat = 24
-
-        let icon = NSImageView()
-        icon.image = NSApp.applicationIconImage
-        icon.translatesAutoresizingMaskIntoConstraints = false
-
-        let nameLabel = NSTextField(labelWithString: "Jellyfish")
-        nameLabel.font = NSFont.boldSystemFont(ofSize: 17)
-        nameLabel.alignment = .center
-        nameLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        let versionLabel = NSTextField(labelWithString: "Version \(Updater.version)")
-        versionLabel.font = NSFont.systemFont(ofSize: 12)
-        versionLabel.textColor = .secondaryLabelColor
-        versionLabel.alignment = .center
-        versionLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        let updateBtn = NSButton(title: "Nach Updates suchen",
-                                 target: self,
-                                 action: #selector(checkUpdates))
-        updateBtn.bezelStyle = .rounded
-        updateBtn.translatesAutoresizingMaskIntoConstraints = false
-
-        let content = NSView()
-        content.translatesAutoresizingMaskIntoConstraints = false
-        content.addSubview(icon)
-        content.addSubview(nameLabel)
-        content.addSubview(versionLabel)
-        content.addSubview(updateBtn)
-
-        NSLayoutConstraint.activate([
-            icon.topAnchor.constraint(equalTo: content.topAnchor),
-            icon.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            icon.widthAnchor.constraint(equalToConstant: 80),
-            icon.heightAnchor.constraint(equalToConstant: 80),
-
-            nameLabel.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 10),
-            nameLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            nameLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-
-            versionLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 4),
-            versionLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            versionLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-
-            updateBtn.topAnchor.constraint(equalTo: versionLabel.bottomAnchor, constant: 16),
-            updateBtn.centerXAnchor.constraint(equalTo: content.centerXAnchor),
-            updateBtn.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-        ])
-
-        let wrapper = NSView()
-        wrapper.addSubview(content)
-        NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: wrapper.topAnchor, constant: pad),
-            content.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: pad),
-            content.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -pad),
-            content.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor, constant: -pad),
-            content.widthAnchor.constraint(equalToConstant: 220),
-        ])
-
-        wrapper.frame = CGRect(x: 0, y: 0, width: 268, height: 400)
-        wrapper.layoutSubtreeIfNeeded()
-        let h = content.fittingSize.height + pad * 2
-
-        let w = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 268, height: h),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
+        let host = NSHostingController(rootView: AboutView())
+        let w = NSWindow(contentViewController: host)
+        w.styleMask = [.titled, .closable, .fullSizeContentView]
         w.title = "Über Jellyfish"
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        w.backgroundColor = Theme.canvas
         w.isReleasedWhenClosed = false
         w.center()
-        w.contentView = wrapper
         window = w
     }
+}
 
-    @objc private func checkUpdates() {
-        Updater.checkManually()
+struct AboutView: View {
+    var body: some View {
+        VStack(spacing: 4) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 88, height: 88)
+                .padding(.bottom, 8)
+            Text("Jellyfish").font(.system(size: 20, weight: .semibold))
+            Text("Version \(Updater.version)").font(.system(size: 12.5)).foregroundStyle(.secondary)
+            Button {
+                Updater.checkManually()
+            } label: {
+                HStack(spacing: 6) { LucideView(.refreshCw, size: 13); Text("Nach Updates suchen") }
+            }
+            .buttonStyle(AppButtonStyle(look: .soft))
+            .padding(.top, 16)
+            Link("Symbole: Lucide (ISC-Lizenz)", destination: URL(string: "https://lucide.dev/license")!)
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+                .padding(.top, 12)
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 40)
+        .padding(.bottom, 22)
+        .frame(width: 290)
     }
 }

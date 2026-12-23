@@ -16,51 +16,33 @@ private extension NSPasteboard.PasteboardType {
 
 // MARK: - Trigger pill view
 
-final class TriggerPillView: NSView {
-    private let label = NSTextField(labelWithString: "")
+/// Kürzel eines Bausteins als kleine Kapsel.
+final class TriggerPillView: SurfaceView {
+    private let label = NSTextField.label(size: 11, color: Theme.muted)
 
-    var text: String = "" {
-        didSet {
-            label.stringValue = text
-            label.sizeToFit()
-            invalidateIntrinsicContentSize()
+    var text: String {
+        get { label.stringValue }
+        set {
+            label.stringValue = newValue
+            isHidden = newValue.isEmpty
         }
     }
 
-    override init(frame: NSRect) {
-        super.init(frame: frame)
-        setup()
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        setup()
-    }
-
-    private func setup() {
-        wantsLayer = true
-        label.font = NSFont.monospacedSystemFont(ofSize: 11, weight: .regular)
-        label.lineBreakMode = .byTruncatingTail
-        label.translatesAutoresizingMaskIntoConstraints = false
+    init() {
+        super.init(fill: Theme.field, radius: 6)
+        label.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
+        label.setContentCompressionResistancePriority(.required, for: .horizontal)
         addSubview(label)
         NSLayoutConstraint.activate([
+            heightAnchor.constraint(equalToConstant: 20),
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
             label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
+        setContentHuggingPriority(.required, for: .horizontal)
     }
 
-    override func updateLayer() {
-        layer?.cornerRadius = 11
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.separatorColor.cgColor
-        layer?.backgroundColor = NSColor.controlBackgroundColor.cgColor
-    }
-
-    override var intrinsicContentSize: NSSize {
-        let w = max(label.intrinsicContentSize.width + 12, 22)
-        return NSSize(width: w, height: 22)
-    }
+    required init?(coder: NSCoder) { fatalError() }
 }
 
 // MARK: - Tree node for folder outline view
@@ -78,47 +60,62 @@ final class FolderItem {
     }
 }
 
-// MARK: - Folder cell with optional team-share icon
+// MARK: - Folder cell
 
 private final class FolderCellView: NSTableCellView {
-    private let shareIcon = NSImageView()
+    private let icon = NSImageView()
+    private let nameLabel = NSTextField.label()
+    private let countLabel = NSTextField.label(size: 11.5, color: .tertiaryLabelColor)
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        let tf = NSTextField(labelWithString: "")
-        tf.translatesAutoresizingMaskIntoConstraints = false
-        tf.lineBreakMode = .byTruncatingTail
-        addSubview(tf)
-        textField = tf
-
-        shareIcon.image = NSImage(systemSymbolName: "person.2.fill",
-                                  accessibilityDescription: "Geteilt mit Team")
-        shareIcon.contentTintColor = .tertiaryLabelColor
-        shareIcon.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(shareIcon)
-
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        countLabel.setContentCompressionResistancePriority(.required, for: .horizontal)
+        countLabel.setContentHuggingPriority(.required, for: .horizontal)
+        [icon, nameLabel, countLabel].forEach(addSubview)
+        textField = nameLabel
         NSLayoutConstraint.activate([
-            shareIcon.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -4),
-            shareIcon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            shareIcon.widthAnchor.constraint(equalToConstant: 15),
-            shareIcon.heightAnchor.constraint(equalToConstant: 12),
-
-            tf.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
-            tf.trailingAnchor.constraint(equalTo: shareIcon.leadingAnchor, constant: -4),
-            tf.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 2),
+            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 16),
+            icon.heightAnchor.constraint(equalToConstant: 16),
+            nameLabel.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: 8),
+            nameLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            countLabel.leadingAnchor.constraint(greaterThanOrEqualTo: nameLabel.trailingAnchor, constant: 6),
+            countLabel.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -14),
+            countLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    func configure(name: String, isAll: Bool, isShared: Bool) {
-        textField?.stringValue = name
-        textField?.font = isAll ? .systemFont(ofSize: 13, weight: .medium) : .systemFont(ofSize: 13)
-        shareIcon.isHidden = !isShared
+    func configure(name: String, isAll: Bool, isShared: Bool, count: Int, isSelected: Bool) {
+        nameLabel.stringValue = name
+        nameLabel.font = .systemFont(ofSize: 13, weight: isSelected ? .semibold : .regular)
+        icon.image = (isAll ? LucideIcon.layers : isShared ? .users : .folder)
+            .image(size: 16, description: isShared ? "Mit Team geteilt" : nil)
+        icon.contentTintColor = isSelected ? Theme.accent : Theme.muted
+        icon.toolTip = isShared ? "Mit Team geteilt" : nil
+        countLabel.stringValue = count == 0 ? "" : "\(count)"
     }
 }
 
 // MARK: - Left column: folder list
+
+/// Rückt Pfeile und Inhalte so ein, dass sie in der abgerundeten Markierung liegen.
+private final class InsetOutlineView: NSOutlineView {
+    override func frameOfOutlineCell(atRow row: Int) -> NSRect {
+        let frame = super.frameOfOutlineCell(atRow: row)
+        return frame.isEmpty ? frame : frame.offsetBy(dx: 7, dy: 0)
+    }
+
+    override func frameOfCell(atColumn column: Int, row: Int) -> NSRect {
+        var frame = super.frameOfCell(atColumn: column, row: row)
+        frame.origin.x += 7
+        frame.size.width -= 7
+        return frame
+    }
+}
 
 /// Zeigt eine Rückfrage. Tests setzen etwas ein, das ohne Fenster antwortet.
 typealias AlertPresenter = (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void
@@ -139,7 +136,6 @@ final class FolderViewController: NSViewController {
 
     private var outlineView: NSOutlineView!
     private var scrollView: NSScrollView!
-    private var addButton: NSButton!
     private var removeButton: NSButton!
     private var rootItems: [FolderItem] = []
 
@@ -165,22 +161,20 @@ final class FolderViewController: NSViewController {
     }
 
     private func buildUI() {
-        outlineView = NSOutlineView()
+        outlineView = InsetOutlineView()
         outlineView.headerView = nil
-        outlineView.rowHeight = 28
+        outlineView.rowHeight = 32
+        outlineView.intercellSpacing = .zero
         outlineView.dataSource = self
         outlineView.delegate = self
         outlineView.allowsEmptySelection = false
         outlineView.focusRingType = .none
-        outlineView.indentationPerLevel = 14
+        outlineView.indentationPerLevel = 16
         outlineView.autoresizesOutlineColumn = false
         outlineView.doubleAction = #selector(renameSelected)
         outlineView.target = self
-        if #available(macOS 12.0, *) {
-            outlineView.style = .sourceList
-        } else {
-            outlineView.selectionHighlightStyle = .sourceList
-        }
+        outlineView.style = .plain
+        outlineView.backgroundColor = .clear
 
         let col = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("folder"))
         col.isEditable = false
@@ -192,71 +186,44 @@ final class FolderViewController: NSViewController {
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.drawsBackground = false
+        scrollView.automaticallyAdjustsContentInsets = false
         scrollView.documentView = outlineView
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
-        addButton = NSButton(title: "", target: self, action: #selector(addFolder))
-        addButton.image = NSImage(systemSymbolName: "plus", accessibilityDescription: "Ordner hinzufügen")
-        addButton.bezelStyle = .smallSquare
-        addButton.isBordered = false
-        addButton.translatesAutoresizingMaskIntoConstraints = false
-
-        removeButton = NSButton(title: "", target: self, action: #selector(removeFolder))
-        removeButton.image = NSImage(systemSymbolName: "minus", accessibilityDescription: "Ordner löschen")
-        removeButton.bezelStyle = .smallSquare
-        removeButton.isBordered = false
-        removeButton.translatesAutoresizingMaskIntoConstraints = false
-
-        let separator = NSBox()
-        separator.boxType = .separator
-        separator.translatesAutoresizingMaskIntoConstraints = false
-
-        let toolbar = NSView()
-        toolbar.translatesAutoresizingMaskIntoConstraints = false
-        toolbar.addSubview(separator)
-        toolbar.addSubview(addButton)
-        toolbar.addSubview(removeButton)
-        view.addSubview(toolbar)
+        let title = NSTextField.label("Ordner", size: 11.5, weight: .semibold, color: Theme.muted)
+        let addButton = FlatButton(icon: .folderPlus, tooltip: "Ordner hinzufügen", target: self, action: #selector(addFolder))
+        removeButton = FlatButton(icon: .trash2, tooltip: "Ordner löschen", target: self, action: #selector(removeFolder))
+        let settingsButton = FlatButton("Einstellungen", icon: .settings, tooltip: "Einstellungen öffnen",
+                                        target: SnippetEditorWindowController.shared,
+                                        action: #selector(SnippetEditorWindowController.showPreferences))
+        [title, addButton, removeButton, settingsButton].forEach { view.addSubview($0) }
 
         NSLayoutConstraint.activate([
-            separator.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor),
-            separator.trailingAnchor.constraint(equalTo: toolbar.trailingAnchor),
-            separator.topAnchor.constraint(equalTo: toolbar.topAnchor),
-            separator.heightAnchor.constraint(equalToConstant: 1),
+            // Platz für die Fensterknöpfe
+            title.topAnchor.constraint(equalTo: view.topAnchor, constant: 52),
+            title.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
+            addButton.centerYAnchor.constraint(equalTo: title.centerYAnchor),
+            addButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
 
-            addButton.leadingAnchor.constraint(equalTo: toolbar.leadingAnchor, constant: 4),
-            addButton.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor, constant: 1),
-            addButton.widthAnchor.constraint(equalToConstant: 22),
-            addButton.heightAnchor.constraint(equalToConstant: 22),
-
-            removeButton.leadingAnchor.constraint(equalTo: addButton.trailingAnchor, constant: 2),
-            removeButton.centerYAnchor.constraint(equalTo: toolbar.centerYAnchor, constant: 1),
-            removeButton.widthAnchor.constraint(equalToConstant: 22),
-            removeButton.heightAnchor.constraint(equalToConstant: 22),
-
-            toolbar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            toolbar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            toolbar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            toolbar.heightAnchor.constraint(equalToConstant: 28),
-
+            scrollView.topAnchor.constraint(equalTo: title.bottomAnchor, constant: 10),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.topAnchor.constraint(equalTo: view.topAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: toolbar.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: settingsButton.topAnchor, constant: -8),
+
+            settingsButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 10),
+            settingsButton.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -10),
+            removeButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -10),
+            removeButton.centerYAnchor.constraint(equalTo: settingsButton.centerYAnchor),
         ])
 
-        let subfolderItem = NSMenuItem(title: "Unterordner erstellen",
-                                       action: #selector(addSubfolder), keyEquivalent: "")
+        let subfolderItem = NSMenuItem("Unterordner erstellen", icon: .folderPlus, action: #selector(addSubfolder))
         subfolderItem.target = self
-        let renameItem = NSMenuItem(title: "Umbenennen",
-                                    action: #selector(renameSelected), keyEquivalent: "")
+        let renameItem = NSMenuItem("Umbenennen", icon: .pencil, action: #selector(renameSelected))
         renameItem.target = self
-        let shareItem = NSMenuItem(title: "Mit Team teilen",
-                                   action: #selector(toggleShared), keyEquivalent: "")
+        let shareItem = NSMenuItem("Mit Team teilen", icon: .users, action: #selector(toggleShared))
         shareItem.target = self
-        let deleteItem = NSMenuItem(title: "Löschen",
-                                    action: #selector(removeFolder), keyEquivalent: "")
+        let deleteItem = NSMenuItem("Löschen", icon: .trash2, action: #selector(removeFolder))
         deleteItem.target = self
 
         let menu = NSMenu()
@@ -477,14 +444,46 @@ extension FolderViewController: NSOutlineViewDataSource, NSOutlineViewDelegate {
             cell = FolderCellView()
             cell.identifier = id
         }
-        cell.configure(name: fi.folderId == nil ? "Alle" : fi.name,
-                       isAll: fi.folderId == nil,
-                       isShared: fi.isShared)
+        configure(cell, for: fi)
         return cell
+    }
+
+    private func configure(_ cell: FolderCellView, for item: FolderItem) {
+        let count: Int
+        if let folderId = item.folderId {
+            let ids = SnippetManager.shared.descendantFolderIds(of: folderId).union([folderId])
+            count = SnippetManager.shared.snippets.filter { $0.folderId.map(ids.contains) ?? false }.count
+        } else {
+            count = SnippetManager.shared.snippets.count
+        }
+        cell.configure(name: item.folderId == nil ? "Alle" : item.name, isAll: item.folderId == nil,
+                       isShared: item.isShared, count: count,
+                       isSelected: outlineView.row(forItem: item) == outlineView.selectedRow)
+    }
+
+    /// Zähler und Hervorhebung auffrischen, ohne Auswahl und Aufklappzustand anzufassen.
+    func refreshCells() {
+        outlineView?.enumerateAvailableRowViews { _, row in
+            guard let item = self.outlineView.item(atRow: row) as? FolderItem,
+                  let cell = self.outlineView.view(atColumn: 0, row: row, makeIfNecessary: false) as? FolderCellView
+            else { return }
+            self.configure(cell, for: item)
+        }
+    }
+
+    func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? { SoftRowView() }
+
+    func outlineView(_ outlineView: NSOutlineView, didAdd rowView: NSTableRowView, forRow row: Int) {
+        // Aufklapp-Pfeil durch die Lucide-Variante ersetzen
+        for case let button as NSButton in rowView.subviews {
+            button.image = LucideIcon.chevronRight.image(size: 12, strokeWidth: 2.25)
+            button.alternateImage = LucideIcon.chevronDown.image(size: 12, strokeWidth: 2.25)
+        }
     }
 
     func outlineViewSelectionDidChange(_ notification: Notification) {
         updateButtons()
+        refreshCells()
         delegate?.folderSelectionChanged()
     }
 
@@ -548,9 +547,10 @@ final class SnippetListViewController: NSViewController {
 
     private var tableView: NSTableView!
     private var scrollView: NSScrollView!
-    private var searchField: NSSearchField!
-    private var newButton: NSButton!
-    private var deleteButton: NSButton!
+    private var searchBox: FieldBox!
+    private var titleLabel: NSTextField!
+    private var countLabel: NSTextField!
+    private var emptyLabel: NSTextField!
     private var filteredSnippets: [Snippet] = []
     var currentFolderId: UUID? = nil  // nil = "Alle"
 
@@ -559,8 +559,7 @@ final class SnippetListViewController: NSViewController {
     }
 
     override func loadView() {
-        view = NSView()
-        view.translatesAutoresizingMaskIntoConstraints = false
+        view = SurfaceView(fill: Theme.column)
     }
 
     override func viewDidLoad() {
@@ -570,24 +569,24 @@ final class SnippetListViewController: NSViewController {
     }
 
     private func buildUI() {
-        searchField = NSSearchField()
-        searchField.placeholderString = "Suchen…"
-        (searchField as NSTextField).delegate = self
-        searchField.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(searchField)
+        titleLabel = .label("Alle", size: 17, weight: .semibold)
+        countLabel = .label(size: 12, color: Theme.muted)
+        let newButton = FlatButton("Neu", icon: .plus, look: .primary, tooltip: "Neuer Textbaustein", iconSize: 14,
+                                   target: self, action: #selector(addSnippet))
 
-        newButton = NSButton(title: "Neuer Textbaustein", target: self, action: #selector(addSnippet))
-        newButton.bezelStyle = .rounded
-        newButton.translatesAutoresizingMaskIntoConstraints = false
+        searchBox = FieldBox(placeholder: "Suchen", icon: .search, isClearable: true)
+        searchBox.onChange = { [weak self] _ in self?.reload() }
 
         tableView = NSTableView()
         tableView.headerView = nil
-        tableView.rowHeight = 48
+        tableView.rowHeight = 58
+        tableView.intercellSpacing = .zero
+        tableView.style = .plain
+        tableView.backgroundColor = .clear
         tableView.dataSource = self
         tableView.delegate = self
         tableView.allowsEmptySelection = true
         tableView.focusRingType = .none
-        tableView.selectionHighlightStyle = .regular
         tableView.registerForDraggedTypes([.snippetID])
         tableView.setDraggingSourceOperationMask(.move, forLocal: true)
 
@@ -597,11 +596,11 @@ final class SnippetListViewController: NSViewController {
 
         // Context menu
         let ctxMenu = NSMenu()
-        let duplicateItem = NSMenuItem(title: "Duplizieren", action: #selector(duplicateSelected), keyEquivalent: "")
+        let duplicateItem = NSMenuItem("Duplizieren", icon: .copy, action: #selector(duplicateSelected))
         duplicateItem.target = self
         ctxMenu.addItem(duplicateItem)
         ctxMenu.addItem(.separator())
-        let deleteItem = NSMenuItem(title: "Löschen", action: #selector(deleteSelected), keyEquivalent: "")
+        let deleteItem = NSMenuItem("Löschen", icon: .trash2, action: #selector(deleteSelected))
         deleteItem.target = self
         ctxMenu.addItem(deleteItem)
         tableView.menu = ctxMenu
@@ -609,74 +608,44 @@ final class SnippetListViewController: NSViewController {
         scrollView = NSScrollView()
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
+        scrollView.drawsBackground = false
+        scrollView.automaticallyAdjustsContentInsets = false
         scrollView.documentView = tableView
         scrollView.translatesAutoresizingMaskIntoConstraints = false
 
-        let topSep = NSBox()
-        topSep.boxType = .separator
-        topSep.translatesAutoresizingMaskIntoConstraints = false
+        emptyLabel = .label(color: Theme.muted)
+        emptyLabel.isHidden = true
 
-        // Bottom toolbar (matches folder list style)
-        deleteButton = NSButton(title: "", target: self, action: #selector(deleteSelected))
-        deleteButton.image = NSImage(systemSymbolName: "minus", accessibilityDescription: "Textbaustein löschen")
-        deleteButton.bezelStyle = .smallSquare
-        deleteButton.isBordered = false
-        deleteButton.isEnabled = false
-        deleteButton.translatesAutoresizingMaskIntoConstraints = false
-
-        let bottomSep = NSBox()
-        bottomSep.boxType = .separator
-        bottomSep.translatesAutoresizingMaskIntoConstraints = false
-
-        let bottomBar = NSView()
-        bottomBar.translatesAutoresizingMaskIntoConstraints = false
-        bottomBar.addSubview(bottomSep)
-        bottomBar.addSubview(deleteButton)
-
-        view.addSubview(newButton)
-        view.addSubview(topSep)
-        view.addSubview(scrollView)
-        view.addSubview(bottomBar)
-
+        [titleLabel, countLabel, newButton, searchBox, scrollView, emptyLabel].forEach { view.addSubview($0) }
         NSLayoutConstraint.activate([
-            searchField.topAnchor.constraint(equalTo: view.topAnchor, constant: 8),
-            searchField.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 8),
-            searchField.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -8),
+            titleLabel.topAnchor.constraint(equalTo: view.topAnchor, constant: 34),
+            titleLabel.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 18),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: newButton.leadingAnchor, constant: -8),
+            countLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 1),
+            countLabel.leadingAnchor.constraint(equalTo: titleLabel.leadingAnchor),
+            countLabel.trailingAnchor.constraint(lessThanOrEqualTo: newButton.leadingAnchor, constant: -8),
+            newButton.topAnchor.constraint(equalTo: titleLabel.topAnchor, constant: 4),
+            newButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
 
-            newButton.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 6),
-            newButton.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 12),
-            newButton.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -12),
+            searchBox.topAnchor.constraint(equalTo: countLabel.bottomAnchor, constant: 14),
+            searchBox.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 14),
+            searchBox.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -14),
 
-            topSep.topAnchor.constraint(equalTo: newButton.bottomAnchor, constant: 8),
-            topSep.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            topSep.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            topSep.heightAnchor.constraint(equalToConstant: 1),
-
-            scrollView.topAnchor.constraint(equalTo: topSep.bottomAnchor),
+            scrollView.topAnchor.constraint(equalTo: searchBox.bottomAnchor, constant: 10),
             scrollView.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            scrollView.bottomAnchor.constraint(equalTo: bottomBar.topAnchor),
+            scrollView.bottomAnchor.constraint(equalTo: view.bottomAnchor),
 
-            bottomSep.leadingAnchor.constraint(equalTo: bottomBar.leadingAnchor),
-            bottomSep.trailingAnchor.constraint(equalTo: bottomBar.trailingAnchor),
-            bottomSep.topAnchor.constraint(equalTo: bottomBar.topAnchor),
-            bottomSep.heightAnchor.constraint(equalToConstant: 1),
-
-            deleteButton.leadingAnchor.constraint(equalTo: bottomBar.leadingAnchor, constant: 4),
-            deleteButton.centerYAnchor.constraint(equalTo: bottomBar.centerYAnchor, constant: 1),
-            deleteButton.widthAnchor.constraint(equalToConstant: 22),
-            deleteButton.heightAnchor.constraint(equalToConstant: 22),
-
-            bottomBar.leadingAnchor.constraint(equalTo: view.leadingAnchor),
-            bottomBar.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            bottomBar.bottomAnchor.constraint(equalTo: view.bottomAnchor),
-            bottomBar.heightAnchor.constraint(equalToConstant: 28),
+            emptyLabel.centerXAnchor.constraint(equalTo: scrollView.centerXAnchor),
+            emptyLabel.topAnchor.constraint(equalTo: scrollView.topAnchor, constant: 40),
         ])
     }
 
+    /// Die Auswahl hängt am Baustein, nicht an der Zeile: Beim Filtern verrutschen die Zeilen.
     func reload() {
+        let selectedId = selectedSnippet?.id
         let all = SnippetManager.shared.snippets
-        let term = searchField?.stringValue.lowercased() ?? ""
+        let term = searchBox?.text.lowercased() ?? ""
         if !term.isEmpty {
             filteredSnippets = all.filter {
                 $0.trigger.lowercased().contains(term) ||
@@ -690,7 +659,19 @@ final class SnippetListViewController: NSViewController {
             filteredSnippets = all
         }
         tableView?.reloadData()
-        updateDeleteButton()
+        if let selectedId { selectSnippet(id: selectedId) }
+        updateHeader()
+    }
+
+    private func updateHeader() {
+        guard isViewLoaded else { return }
+        let isSearching = !searchBox.text.isEmpty
+        let folder = SnippetManager.shared.folders.first { $0.id == currentFolderId }
+        titleLabel.stringValue = isSearching ? "Suche" : folder?.name ?? "Alle"
+        let count = filteredSnippets.count
+        countLabel.stringValue = isSearching ? "\(count) Treffer" : "\(count) \(count == 1 ? "Baustein" : "Bausteine")"
+        emptyLabel.stringValue = isSearching ? "Nichts gefunden" : "Noch keine Bausteine"
+        emptyLabel.isHidden = count > 0
     }
 
     func reloadCurrentSelection() {
@@ -705,11 +686,7 @@ final class SnippetListViewController: NSViewController {
                               columnIndexes: IndexSet(integer: 0))
     }
 
-    private func updateDeleteButton() {
-        deleteButton?.isEnabled = tableView?.selectedRow ?? -1 >= 0
-    }
-
-    @objc private func deleteSelected(_ sender: Any?) {
+    @objc func deleteSelected(_ sender: Any?) {
         guard let snippet = filteredSnippets[safe: tableView.targetRow(for: sender)],
               let window = view.window else { return }
         let title = [snippet.name, snippet.trigger].first { !$0.isEmpty } ?? "Neuer Textbaustein"
@@ -731,6 +708,7 @@ final class SnippetListViewController: NSViewController {
         // Die Zeilen sind verrutscht, deshalb die Auswahl über die ID wiederherstellen.
         selectSnippet(id: selectedId == id ? nil : selectedId)
         if selectedId == id { delegate?.snippetDeselected() }
+        delegate?.snippetCountChanged()
         AppDelegate.shared?.statusBar.rebuild()
     }
 
@@ -740,9 +718,17 @@ final class SnippetListViewController: NSViewController {
             return
         }
         if let idx = filteredSnippets.firstIndex(where: { $0.id == id }) {
+            guard tableView.selectedRow != idx else { return }
             tableView.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false)
             tableView.scrollRowToVisible(idx)
+        } else {
+            tableView.deselectAll(nil)
         }
+    }
+
+    func selectFirst() {
+        guard !filteredSnippets.isEmpty else { return }
+        tableView.selectRowIndexes(IndexSet(integer: 0), byExtendingSelection: false)
     }
 
     @objc private func addSnippet() {
@@ -750,24 +736,30 @@ final class SnippetListViewController: NSViewController {
     }
 
     func addNewSnippet() {
+        if !searchBox.text.isEmpty {
+            searchBox.text = ""
+            reload()
+        }
         let snippet = Snippet(trigger: "", expansion: "", name: "", folderId: currentFolderId)
         SnippetManager.shared.add(snippet)
         let idx = filteredSnippets.count
         filteredSnippets.append(snippet)
         tableView.insertRows(at: IndexSet(integer: idx), withAnimation: .slideDown)
-        updateDeleteButton()
+        updateHeader()
+        delegate?.snippetCountChanged()
         tableView.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false)
         tableView.scrollRowToVisible(idx)
         // tableViewSelectionDidChange fires here → delegate?.snippetSelected(snippet)
     }
 
-    @objc private func duplicateSelected(_ sender: Any?) {
+    @objc func duplicateSelected(_ sender: Any?) {
         guard let snippet = filteredSnippets[safe: tableView.targetRow(for: sender)] else { return }
         let copy = SnippetManager.shared.duplicate(snippet)
         let idx = filteredSnippets.count
         filteredSnippets.append(copy)
         tableView.insertRows(at: IndexSet(integer: idx), withAnimation: .slideDown)
-        updateDeleteButton()
+        updateHeader()
+        delegate?.snippetCountChanged()
         tableView.selectRowIndexes(IndexSet(integer: idx), byExtendingSelection: false)
         tableView.scrollRowToVisible(idx)
         AppDelegate.shared?.statusBar.rebuild()
@@ -793,16 +785,14 @@ extension SnippetListViewController: NSTableViewDataSource, NSTableViewDelegate 
             cell.identifier = id
         }
         let snippet = filteredSnippets[row]
-        let displayName = snippet.name.isEmpty
-            ? String(snippet.expansion.prefix(40)).replacingOccurrences(of: "\n", with: " ")
-            : snippet.name
-        cell.configure(name: displayName.isEmpty ? "Neuer Textbaustein" : displayName,
-                       trigger: snippet.trigger)
+        let texts = snippet.listTexts
+        cell.configure(name: texts.title, preview: texts.preview, trigger: snippet.trigger)
         return cell
     }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { SoftRowView() }
+
     func tableViewSelectionDidChange(_ notification: Notification) {
-        updateDeleteButton()
         let row = tableView.selectedRow
         if let snippet = filteredSnippets[safe: row] {
             delegate?.snippetSelected(snippet)
@@ -822,19 +812,14 @@ extension SnippetListViewController: NSTableViewDataSource, NSTableViewDelegate 
 protocol SnippetListViewControllerDelegate: AnyObject {
     func snippetSelected(_ snippet: Snippet)
     func snippetDeselected()
-}
-
-extension SnippetListViewController: NSTextFieldDelegate {
-    func controlTextDidChange(_ obj: Notification) {
-        guard obj.object as? NSSearchField != nil else { return }
-        reload()
-    }
+    func snippetCountChanged()
 }
 
 // MARK: - Snippet cell
 
 final class SnippetCellView: NSTableCellView {
-    private let nameLabel = NSTextField(labelWithString: "")
+    private let nameLabel = NSTextField.label(size: 13.5, weight: .medium)
+    private let previewLabel = NSTextField.label(size: 12, color: Theme.muted)
     private let pill = TriggerPillView()
 
     override init(frame: NSRect) {
@@ -842,652 +827,33 @@ final class SnippetCellView: NSTableCellView {
         setup()
     }
 
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-        setup()
-    }
+    required init?(coder: NSCoder) { fatalError() }
 
     private func setup() {
-        nameLabel.font = NSFont.systemFont(ofSize: 13)
-        nameLabel.lineBreakMode = .byTruncatingTail
-        nameLabel.translatesAutoresizingMaskIntoConstraints = false
-
-        pill.translatesAutoresizingMaskIntoConstraints = false
-        pill.setContentHuggingPriority(.required, for: .horizontal)
-        pill.setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        addSubview(nameLabel)
+        // Ein Stack schließt die Lücke, wenn es keine Vorschau gibt.
+        let texts = NSStackView(views: [nameLabel, previewLabel])
+        texts.orientation = .vertical
+        texts.alignment = .leading
+        texts.spacing = 3
+        texts.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(texts)
         addSubview(pill)
-
         NSLayoutConstraint.activate([
-            pill.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -10),
-            pill.centerYAnchor.constraint(equalTo: centerYAnchor),
-            pill.widthAnchor.constraint(lessThanOrEqualToConstant: 120),
-
-            nameLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 10),
+            texts.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 18),
+            texts.centerYAnchor.constraint(equalTo: centerYAnchor),
+            texts.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
             nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: pill.leadingAnchor, constant: -8),
-            nameLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
+            pill.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -18),
+            pill.centerYAnchor.constraint(equalTo: nameLabel.centerYAnchor),
+            pill.widthAnchor.constraint(lessThanOrEqualToConstant: 110),
         ])
     }
 
-    func configure(name: String, trigger: String) {
+    func configure(name: String, preview: String, trigger: String) {
         nameLabel.stringValue = name
+        previewLabel.stringValue = preview
+        previewLabel.isHidden = preview.isEmpty
         pill.text = trigger
-        pill.isHidden = trigger.isEmpty
-    }
-}
-
-// MARK: - Right column: snippet editor
-
-final class SnippetEditorViewController: NSViewController {
-    private var currentSnippet: Snippet?
-
-    // Form views
-    private var formContainer: NSView!
-    private var titleLabel: NSTextField!
-    private var contentTypeLabel: NSTextField!
-    private var contentTypePopup: NSPopUpButton!
-    private var expansionScrollView: NSScrollView!
-    private var expansionView: NSTextView!
-    private var nameLabel: NSTextField!
-    private var nameField: NSTextField!
-    private var triggerLabel: NSTextField!
-    private var triggerField: NSTextField!
-
-    private var calendarButton: NSButton!
-    private var timestampButton: NSButton!
-    private var clipboardButton: NSButton!
-    private var calculatorButton: NSButton!
-    private var optionalButton: NSButton!
-    private var dropdownButton: NSButton!
-    private var conditionButton: NSButton!
-    private var iconToolbar: NSView!
-    private var formattingBar: NSView!
-    private var formattingBarHeight: NSLayoutConstraint!
-    private var boldButton: NSButton!
-    private var italicButton: NSButton!
-    private var underlineButton: NSButton!
-    private var linkButton: NSButton!
-    private var noSelectionOverlay: NSTextField!
-
-    // Flag to suppress saving while we're programmatically populating fields
-    private var isPopulating = false
-
-    weak var listVC: SnippetListViewController?
-
-    override func loadView() {
-        view = NSView()
-        view.translatesAutoresizingMaskIntoConstraints = false
-    }
-
-    override func viewDidLoad() {
-        super.viewDidLoad()
-        buildUI()
-        showEmpty()
-    }
-
-    private func makeIconButton(resource: String, tooltip: String, action: Selector) -> NSButton {
-        let btn = NSButton(title: "", target: self, action: action)
-        btn.bezelStyle = .inline
-        btn.isBordered = false
-        btn.toolTip = tooltip
-        btn.translatesAutoresizingMaskIntoConstraints = false
-        if let url = Bundle.main.url(forResource: resource, withExtension: "svg"),
-           let img = NSImage(contentsOf: url) {
-            img.isTemplate = true
-            let sized = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
-                img.draw(in: rect)
-                return true
-            }
-            sized.isTemplate = true
-            btn.image = sized
-        }
-        return btn
-    }
-
-    private func buildUI() {
-        // Form
-        formContainer = NSView()
-        formContainer.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(formContainer)
-        NSLayoutConstraint.activate([
-            formContainer.topAnchor.constraint(equalTo: view.topAnchor, constant: 16),
-            formContainer.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 16),
-            formContainer.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -16),
-            formContainer.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -16),
-        ])
-
-        // Title
-        titleLabel = NSTextField(labelWithString: "Textbaustein")
-        titleLabel.font = NSFont.boldSystemFont(ofSize: 15)
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        formContainer.addSubview(titleLabel)
-
-        // Content type row
-        contentTypeLabel = NSTextField(labelWithString: "Inhaltstyp")
-        contentTypeLabel.font = NSFont.systemFont(ofSize: 12)
-        contentTypeLabel.textColor = .secondaryLabelColor
-        contentTypeLabel.translatesAutoresizingMaskIntoConstraints = false
-        formContainer.addSubview(contentTypeLabel)
-
-        contentTypePopup = NSPopUpButton()
-        contentTypePopup.addItem(withTitle: "Reiner Text")
-        contentTypePopup.addItem(withTitle: "Formatierter Text")
-        contentTypePopup.target = self
-        contentTypePopup.action = #selector(contentTypeChanged)
-        contentTypePopup.translatesAutoresizingMaskIntoConstraints = false
-        formContainer.addSubview(contentTypePopup)
-
-        // Expansion text view
-        expansionView = NSTextView()
-        expansionView.isEditable = true
-        expansionView.font = NSFont.systemFont(ofSize: 13)
-        expansionView.delegate = self
-        expansionView.isRichText = false
-        expansionView.allowsUndo = true
-        expansionView.isVerticallyResizable = true
-        expansionView.isHorizontallyResizable = false
-        expansionView.autoresizingMask = [.width]
-        expansionView.textContainer?.widthTracksTextView = true
-
-        expansionScrollView = NSScrollView()
-        expansionScrollView.hasVerticalScroller = true
-        expansionScrollView.autohidesScrollers = true
-        expansionScrollView.borderType = .bezelBorder
-        expansionScrollView.documentView = expansionView
-        expansionScrollView.translatesAutoresizingMaskIntoConstraints = false
-        formContainer.addSubview(expansionScrollView)
-
-        // Name field
-        nameLabel = NSTextField(labelWithString: "Bezeichnung")
-        nameLabel.font = NSFont.systemFont(ofSize: 12)
-        nameLabel.textColor = .secondaryLabelColor
-        nameLabel.translatesAutoresizingMaskIntoConstraints = false
-        formContainer.addSubview(nameLabel)
-
-        nameField = NSTextField()
-        nameField.placeholderString = "Optionaler Name"
-        nameField.translatesAutoresizingMaskIntoConstraints = false
-        nameField.delegate = self
-        formContainer.addSubview(nameField)
-
-        // Trigger field
-        triggerLabel = NSTextField(labelWithString: "Kürzel")
-        triggerLabel.font = NSFont.systemFont(ofSize: 12)
-        triggerLabel.textColor = .secondaryLabelColor
-        triggerLabel.translatesAutoresizingMaskIntoConstraints = false
-        formContainer.addSubview(triggerLabel)
-
-        triggerField = NSTextField()
-        triggerField.placeholderString = "z. B. mfg#"
-        triggerField.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-        triggerField.translatesAutoresizingMaskIntoConstraints = false
-        triggerField.delegate = self
-        formContainer.addSubview(triggerField)
-
-        // Formatting toolbar (only visible in rich text mode)
-        boldButton = makeFormatButton(symbol: "bold", tooltip: "Fett", action: #selector(boldAction))
-        italicButton = makeFormatButton(symbol: "italic", tooltip: "Kursiv", action: #selector(italicAction))
-        underlineButton = makeFormatButton(symbol: "underline", tooltip: "Unterstrichen", action: #selector(underlineAction))
-        linkButton = makeFormatButton(symbol: "link", tooltip: "Link einfügen", action: #selector(linkAction))
-
-        formattingBar = NSView()
-        formattingBar.translatesAutoresizingMaskIntoConstraints = false
-        formattingBar.addSubview(boldButton)
-        formattingBar.addSubview(italicButton)
-        formattingBar.addSubview(underlineButton)
-        formattingBar.addSubview(linkButton)
-        formContainer.addSubview(formattingBar)
-
-        let fmtButtons: [NSButton] = [boldButton, italicButton, underlineButton, linkButton]
-        for (i, btn) in fmtButtons.enumerated() {
-            let leading: NSLayoutConstraint = i == 0
-                ? btn.leadingAnchor.constraint(equalTo: formattingBar.leadingAnchor)
-                : btn.leadingAnchor.constraint(equalTo: fmtButtons[i - 1].trailingAnchor, constant: 2)
-            NSLayoutConstraint.activate([
-                leading,
-                btn.centerYAnchor.constraint(equalTo: formattingBar.centerYAnchor),
-                btn.widthAnchor.constraint(equalToConstant: 28),
-                btn.heightAnchor.constraint(equalToConstant: 24),
-            ])
-        }
-
-        formattingBarHeight = formattingBar.heightAnchor.constraint(equalToConstant: 0)
-        NSLayoutConstraint.activate([
-            formattingBar.topAnchor.constraint(equalTo: contentTypeLabel.bottomAnchor, constant: 8),
-            formattingBar.leadingAnchor.constraint(equalTo: formContainer.leadingAnchor),
-            formattingBar.trailingAnchor.constraint(equalTo: formContainer.trailingAnchor),
-            formattingBarHeight,
-        ])
-        formattingBar.isHidden = true
-
-        // Icon toolbar between content type row and text editor
-        calendarButton = makeIconButton(resource: "icon-calendar", tooltip: "Datum einfügen",
-                                        action: #selector(showCalendarMenu(_:)))
-        timestampButton = makeIconButton(resource: "icon-clock", tooltip: "Uhrzeit einfügen",
-                                         action: #selector(showTimestampMenu(_:)))
-        clipboardButton = makeIconButton(resource: "icon-clipboard", tooltip: "Zwischenablage einfügen",
-                                         action: #selector(insertFromClipboard))
-        calculatorButton = makeIconButton(resource: "icon-calculator", tooltip: "Datumsrechnung einfügen",
-                                          action: #selector(showDateArithmeticSheet))
-        optionalButton = makeIconButton(resource: "icon-optional", tooltip: "Optionalen Block einfügen",
-                                         action: #selector(insertOptionalBlock))
-        dropdownButton = makeIconButton(resource: "icon-dropdown", tooltip: "Dropdown einfügen",
-                                        action: #selector(showDropdownDialog))
-        conditionButton = makeIconButton(resource: "icon-condition",
-                                         tooltip: "Dropdown mit bedingten Texten einfügen",
-                                         action: #selector(showConditionalBlockDialog))
-
-        iconToolbar = NSView()
-        iconToolbar.translatesAutoresizingMaskIntoConstraints = false
-        iconToolbar.addSubview(calendarButton)
-        iconToolbar.addSubview(timestampButton)
-        iconToolbar.addSubview(clipboardButton)
-        iconToolbar.addSubview(calculatorButton)
-        iconToolbar.addSubview(optionalButton)
-        iconToolbar.addSubview(dropdownButton)
-        iconToolbar.addSubview(conditionButton)
-        formContainer.addSubview(iconToolbar)
-
-        let toolbarButtons: [NSButton] = [calendarButton, timestampButton, clipboardButton,
-                                           calculatorButton, optionalButton, dropdownButton, conditionButton]
-        for (i, btn) in toolbarButtons.enumerated() {
-            let leading: NSLayoutConstraint
-            if i == 0 {
-                leading = btn.leadingAnchor.constraint(equalTo: iconToolbar.leadingAnchor)
-            } else {
-                leading = btn.leadingAnchor.constraint(equalTo: toolbarButtons[i - 1].trailingAnchor, constant: 4)
-            }
-            NSLayoutConstraint.activate([
-                leading,
-                btn.centerYAnchor.constraint(equalTo: iconToolbar.centerYAnchor),
-                btn.widthAnchor.constraint(equalToConstant: 24),
-                btn.heightAnchor.constraint(equalToConstant: 24),
-            ])
-        }
-        NSLayoutConstraint.activate([
-            iconToolbar.heightAnchor.constraint(equalToConstant: 28),
-            iconToolbar.leadingAnchor.constraint(equalTo: formContainer.leadingAnchor),
-            iconToolbar.trailingAnchor.constraint(equalTo: formContainer.trailingAnchor),
-        ])
-
-        NSLayoutConstraint.activate([
-            titleLabel.topAnchor.constraint(equalTo: formContainer.topAnchor),
-            titleLabel.leadingAnchor.constraint(equalTo: formContainer.leadingAnchor),
-            titleLabel.trailingAnchor.constraint(equalTo: formContainer.trailingAnchor),
-
-            contentTypeLabel.topAnchor.constraint(equalTo: titleLabel.bottomAnchor, constant: 14),
-            contentTypeLabel.leadingAnchor.constraint(equalTo: formContainer.leadingAnchor),
-
-            contentTypePopup.centerYAnchor.constraint(equalTo: contentTypeLabel.centerYAnchor),
-            contentTypePopup.leadingAnchor.constraint(equalTo: contentTypeLabel.trailingAnchor, constant: 8),
-            contentTypePopup.widthAnchor.constraint(equalToConstant: 140),
-
-            iconToolbar.topAnchor.constraint(equalTo: formattingBar.bottomAnchor, constant: 0),
-
-            expansionScrollView.topAnchor.constraint(equalTo: iconToolbar.bottomAnchor, constant: 4),
-            expansionScrollView.leadingAnchor.constraint(equalTo: formContainer.leadingAnchor),
-            expansionScrollView.trailingAnchor.constraint(equalTo: formContainer.trailingAnchor),
-
-            nameLabel.topAnchor.constraint(equalTo: expansionScrollView.bottomAnchor, constant: 12),
-            nameLabel.leadingAnchor.constraint(equalTo: formContainer.leadingAnchor),
-            nameLabel.widthAnchor.constraint(equalToConstant: 90),
-
-            nameField.centerYAnchor.constraint(equalTo: nameLabel.centerYAnchor),
-            nameField.leadingAnchor.constraint(equalTo: nameLabel.trailingAnchor, constant: 8),
-            nameField.trailingAnchor.constraint(equalTo: formContainer.trailingAnchor),
-
-            triggerLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: 10),
-            triggerLabel.leadingAnchor.constraint(equalTo: formContainer.leadingAnchor),
-            triggerLabel.widthAnchor.constraint(equalToConstant: 90),
-            triggerLabel.bottomAnchor.constraint(lessThanOrEqualTo: formContainer.bottomAnchor),
-
-            triggerField.centerYAnchor.constraint(equalTo: triggerLabel.centerYAnchor),
-            triggerField.leadingAnchor.constraint(equalTo: triggerLabel.trailingAnchor, constant: 8),
-            triggerField.widthAnchor.constraint(equalToConstant: 140),
-            triggerField.bottomAnchor.constraint(lessThanOrEqualTo: formContainer.bottomAnchor),
-
-            // Expansion takes remaining space
-            expansionScrollView.bottomAnchor.constraint(equalTo: nameLabel.topAnchor, constant: -12),
-        ])
-
-        noSelectionOverlay = NSTextField(labelWithString: "Kein Textbaustein ausgewählt")
-        noSelectionOverlay.font = NSFont.systemFont(ofSize: 13)
-        noSelectionOverlay.textColor = .secondaryLabelColor
-        noSelectionOverlay.alignment = .center
-        noSelectionOverlay.translatesAutoresizingMaskIntoConstraints = false
-        formContainer.addSubview(noSelectionOverlay)
-        NSLayoutConstraint.activate([
-            noSelectionOverlay.centerXAnchor.constraint(equalTo: expansionScrollView.centerXAnchor),
-            noSelectionOverlay.centerYAnchor.constraint(equalTo: expansionScrollView.centerYAnchor),
-        ])
-    }
-
-    func showEmpty() {
-        noSelectionOverlay.isHidden = false
-        expansionView.isRichText = false
-        expansionView.font = NSFont.systemFont(ofSize: 13)
-        expansionView.textColor = .labelColor
-        expansionView.string = ""
-        expansionView.isEditable = false
-        nameField.stringValue = ""
-        nameField.isEditable = false
-        triggerField.stringValue = ""
-        triggerField.isEditable = false
-        contentTypePopup.selectItem(at: 0)
-        setFormattingBarVisible(false)
-        setToolbarEnabled(false)
-        currentSnippet = nil
-    }
-
-    func show(_ snippet: Snippet) {
-        noSelectionOverlay.isHidden = true
-        expansionView.isEditable = true
-        nameField.isEditable = true
-        triggerField.isEditable = true
-        setToolbarEnabled(true)
-        currentSnippet = snippet
-        populate(snippet)
-    }
-
-    private func setToolbarEnabled(_ enabled: Bool) {
-        [calendarButton, timestampButton, clipboardButton, calculatorButton,
-         optionalButton, dropdownButton, conditionButton]
-            .forEach { $0?.isEnabled = enabled }
-        [boldButton, italicButton, underlineButton, linkButton]
-            .forEach { $0?.isEnabled = enabled }
-        contentTypePopup?.isEnabled = enabled
-    }
-
-    private func setFormattingBarVisible(_ visible: Bool) {
-        formattingBar.isHidden = !visible
-        formattingBarHeight.constant = visible ? 28 : 0
-    }
-
-    private func makeFormatButton(symbol: String, tooltip: String, action: Selector) -> NSButton {
-        let btn = NSButton(title: "", target: self, action: action)
-        btn.bezelStyle = .inline
-        btn.isBordered = false
-        btn.toolTip = tooltip
-        if let img = NSImage(systemSymbolName: symbol, accessibilityDescription: tooltip) {
-            btn.image = img
-        }
-        btn.translatesAutoresizingMaskIntoConstraints = false
-        return btn
-    }
-
-    @objc private func contentTypeChanged() {
-        guard !isPopulating else { return }
-        let wantsRich = contentTypePopup.indexOfSelectedItem == 1
-        if wantsRich {
-            let plain = expansionView.string
-            expansionView.isRichText = true
-            expansionView.textColor = .labelColor
-            let attrStr = NSAttributedString(string: plain, attributes: [
-                .font: NSFont.systemFont(ofSize: 13),
-                .foregroundColor: NSColor.labelColor,
-            ])
-            expansionView.textStorage?.setAttributedString(attrStr)
-            setFormattingBarVisible(true)
-            saveCurrentSnippet()
-        } else {
-            guard let window = view.window else { return }
-            if (expansionView.textStorage?.length ?? 0) > 0 {
-                let alert = NSAlert()
-                alert.messageText = "Formatierung verwerfen?"
-                alert.informativeText = "Beim Wechsel zu reinem Text gehen alle Formatierungen verloren."
-                alert.addButton(withTitle: "Wechseln")
-                alert.addButton(withTitle: "Abbrechen")
-                alert.beginSheetModal(for: window) { [weak self] response in
-                    guard let self else { return }
-                    if response == .alertFirstButtonReturn {
-                        self.applyPlainTextMode()
-                    } else {
-                        self.contentTypePopup.selectItem(at: 1)
-                    }
-                }
-            } else {
-                applyPlainTextMode()
-            }
-        }
-    }
-
-    private func applyPlainTextMode() {
-        let plain = expansionView.string
-        expansionView.isRichText = false
-        let plainAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 13),
-            .foregroundColor: NSColor.labelColor,
-        ]
-        expansionView.textStorage?.setAttributedString(
-            NSAttributedString(string: plain, attributes: plainAttrs)
-        )
-        expansionView.font = NSFont.systemFont(ofSize: 13)
-        expansionView.textColor = .labelColor
-        setFormattingBarVisible(false)
-        saveCurrentSnippet()
-    }
-
-    @objc private func boldAction() {
-        toggleFontTrait(.boldFontMask)
-    }
-
-    @objc private func italicAction() {
-        toggleFontTrait(.italicFontMask)
-    }
-
-    private func toggleFontTrait(_ trait: NSFontTraitMask) {
-        guard let storage = expansionView.textStorage else { return }
-        let range = expansionView.selectedRange()
-        guard range.length > 0 else { return }
-        var hasTrait = false
-        storage.enumerateAttribute(.font, in: range, options: []) { value, _, _ in
-            if let f = value as? NSFont, NSFontManager.shared.traits(of: f).contains(trait) {
-                hasTrait = true
-            }
-        }
-        storage.beginEditing()
-        storage.enumerateAttribute(.font, in: range, options: []) { value, subRange, _ in
-            let font = (value as? NSFont) ?? NSFont.systemFont(ofSize: 13)
-            let newFont = hasTrait
-                ? NSFontManager.shared.convert(font, toNotHaveTrait: trait)
-                : NSFontManager.shared.convert(font, toHaveTrait: trait)
-            storage.addAttribute(.font, value: newFont, range: subRange)
-        }
-        storage.endEditing()
-        saveCurrentSnippet()
-    }
-
-    @objc private func underlineAction() {
-        guard let storage = expansionView.textStorage else { return }
-        let range = expansionView.selectedRange()
-        guard range.length > 0 else { return }
-        let hasUnderline = storage.attribute(.underlineStyle, at: range.location, effectiveRange: nil) != nil
-        storage.beginEditing()
-        if hasUnderline {
-            storage.removeAttribute(.underlineStyle, range: range)
-        } else {
-            storage.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: range)
-        }
-        storage.endEditing()
-        saveCurrentSnippet()
-    }
-
-    @objc private func linkAction() {
-        let range = expansionView.selectedRange()
-        guard range.length > 0, let window = view.window else { return }
-        let alert = NSAlert()
-        alert.messageText = "Link einfügen"
-        alert.addButton(withTitle: "Einfügen")
-        alert.addButton(withTitle: "Abbrechen")
-        let urlField = NSTextField(frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-        urlField.placeholderString = "https://..."
-        alert.accessoryView = urlField
-        alert.beginSheetModal(for: window) { [weak self] response in
-            guard response == .alertFirstButtonReturn,
-                  let self,
-                  let url = URL(string: urlField.stringValue.trimmingCharacters(in: .whitespaces))
-            else { return }
-            self.expansionView.textStorage?.addAttributes([
-                .link: url,
-                .foregroundColor: NSColor.linkColor,
-                .underlineStyle: NSUnderlineStyle.single.rawValue,
-            ], range: range)
-            self.saveCurrentSnippet()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { urlField.becomeFirstResponder() }
-    }
-
-    private func populate(_ snippet: Snippet) {
-        isPopulating = true
-        if let rtf = snippet.expansionRTF,
-           let attrStr = NSAttributedString(rtf: rtf, documentAttributes: nil) {
-            expansionView.isRichText = true
-            expansionView.textColor = .labelColor
-            expansionView.textStorage?.setAttributedString(attrStr)
-            contentTypePopup.selectItem(at: 1)
-            setFormattingBarVisible(true)
-        } else {
-            expansionView.isRichText = false
-            let plainAttrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 13),
-                .foregroundColor: NSColor.labelColor,
-            ]
-            expansionView.textStorage?.setAttributedString(
-                NSAttributedString(string: snippet.expansion, attributes: plainAttrs)
-            )
-            expansionView.font = NSFont.systemFont(ofSize: 13)
-            expansionView.textColor = .labelColor
-            contentTypePopup.selectItem(at: 0)
-            setFormattingBarVisible(false)
-        }
-        nameField.stringValue = snippet.name
-        triggerField.stringValue = snippet.trigger
-        isPopulating = false
-    }
-
-    private func saveCurrentSnippet() {
-        guard !isPopulating, var snippet = currentSnippet else { return }
-        snippet.expansion = expansionView.string
-        if expansionView.isRichText, let storage = expansionView.textStorage {
-            snippet.expansionRTF = storage.rtf(from: NSRange(location: 0, length: storage.length),
-                                                documentAttributes: [:])
-        } else {
-            snippet.expansionRTF = nil
-        }
-        snippet.name = nameField.stringValue
-        snippet.trigger = triggerField.stringValue.trimmingCharacters(in: .whitespaces)
-        currentSnippet = snippet
-        SnippetManager.shared.update(snippet)
-        listVC?.reloadCurrentSelection()
-        AppDelegate.shared?.statusBar.rebuild()
-    }
-
-    @objc private func showCalendarMenu(_ sender: NSButton) {
-        let menu = NSMenu()
-        let now = Date()
-        for ph in DatePlaceholder.allCases where ph.category == .date {
-            let item = NSMenuItem(
-                title: "\(ph.displayName)   →   \(ph.resolve(at: now))",
-                action: #selector(insertTimestamp(_:)),
-                keyEquivalent: "")
-            item.representedObject = ph
-            item.target = self
-            menu.addItem(item)
-        }
-        menu.popUp(positioning: nil,
-                   at: NSPoint(x: 0, y: sender.bounds.height + 4),
-                   in: sender)
-    }
-
-    @objc private func showTimestampMenu(_ sender: NSButton) {
-        let menu = NSMenu()
-        let now = Date()
-        for ph in DatePlaceholder.allCases where ph.category == .time {
-            let item = NSMenuItem(
-                title: "\(ph.displayName)   →   \(ph.resolve(at: now))",
-                action: #selector(insertTimestamp(_:)),
-                keyEquivalent: "")
-            item.representedObject = ph
-            item.target = self
-            menu.addItem(item)
-        }
-        menu.popUp(positioning: nil,
-                   at: NSPoint(x: 0, y: sender.bounds.height + 4),
-                   in: sender)
-    }
-
-    @objc private func insertTimestamp(_ sender: NSMenuItem) {
-        guard let ph = sender.representedObject as? DatePlaceholder else { return }
-        expansionView.insertText(ph.rawValue, replacementRange: expansionView.selectedRange())
-        saveCurrentSnippet()
-    }
-
-    @objc private func insertFromClipboard() {
-        expansionView.insertText("{ZWISCHENABLAGE}", replacementRange: expansionView.selectedRange())
-        saveCurrentSnippet()
-    }
-
-    @objc private func showDateArithmeticSheet() {
-        let sheet = DateArithmeticSheetController()
-        sheet.onApply = { [weak self] placeholder in
-            guard let self = self else { return }
-            self.expansionView.insertText(placeholder, replacementRange: self.expansionView.selectedRange())
-            self.saveCurrentSnippet()
-        }
-        presentAsSheet(sheet)
-    }
-
-    @objc private func insertOptionalBlock() {
-        let sel = expansionView.selectedRange()
-        let selectedText = sel.length > 0
-            ? (expansionView.string as NSString).substring(with: sel)
-            : ""
-
-        let sheet = OptionalBlockSheetController()
-        sheet.selectedText = selectedText
-        sheet.onApply = { [weak self] placeholder in
-            guard let self = self else { return }
-            self.expansionView.insertText(placeholder, replacementRange: sel)
-            self.saveCurrentSnippet()
-        }
-        presentAsSheet(sheet)
-    }
-
-    @objc private func showDropdownDialog() {
-        let insertRange = expansionView.selectedRange()
-        let sheet = DropdownOptionsSheetController()
-        sheet.configure(initialOptions: [])
-        sheet.onApply = { [weak self] options, groupId in
-            guard let self = self else { return }
-            let placeholder = DropdownPlaceholder.make(options: options, groupId: groupId)
-            self.expansionView.insertText(placeholder, replacementRange: insertRange)
-            self.saveCurrentSnippet()
-        }
-        presentAsSheet(sheet)
-    }
-
-    @objc private func showConditionalBlockDialog() {
-        let sheet = ConditionalBlockSheetController()
-        sheet.expansionText = expansionView.string
-        sheet.onApply = { [weak self] text in
-            guard let self = self else { return }
-            self.expansionView.insertText(text, replacementRange: self.expansionView.selectedRange())
-            self.saveCurrentSnippet()
-        }
-        presentAsSheet(sheet)
-    }
-}
-
-extension SnippetEditorViewController: NSTextViewDelegate {
-    func textDidChange(_ notification: Notification) {
-        saveCurrentSnippet()
-    }
-}
-
-extension SnippetEditorViewController: NSTextFieldDelegate {
-    func controlTextDidChange(_ obj: Notification) {
-        saveCurrentSnippet()
     }
 }
 
@@ -1496,10 +862,10 @@ extension SnippetEditorViewController: NSTextFieldDelegate {
 class SnippetEditorWindowController: NSObject, NSWindowDelegate {
     static let shared = SnippetEditorWindowController()
 
-    private var window: NSWindow?
+    private(set) var window: NSWindow?
     private var folderVC: FolderViewController!
     private var listVC: SnippetListViewController!
-    private var editorVC: SnippetEditorViewController!
+    private(set) var editorVC: SnippetEditorViewController!
 
     override init() {
         super.init()
@@ -1525,6 +891,7 @@ class SnippetEditorWindowController: NSObject, NSWindowDelegate {
 
     func showManageMode() {
         present()
+        if listVC.selectedSnippet == nil { listVC.selectFirst() }
     }
 
     private func present() {
@@ -1559,6 +926,7 @@ class SnippetEditorWindowController: NSObject, NSWindowDelegate {
                                    action: #selector(showAbout),
                                    keyEquivalent: "")
         aboutItem.target = self
+        aboutItem.image = LucideIcon.info.image(size: 14)
         appMenu.addItem(aboutItem)
 
         appMenu.addItem(.separator())
@@ -1567,6 +935,7 @@ class SnippetEditorWindowController: NSObject, NSWindowDelegate {
                                    action: #selector(showPreferences),
                                    keyEquivalent: ",")
         prefsItem.target = self
+        prefsItem.image = LucideIcon.settings.image(size: 14)
         appMenu.addItem(prefsItem)
 
         appMenu.addItem(.separator())
@@ -1602,17 +971,20 @@ class SnippetEditorWindowController: NSObject, NSWindowDelegate {
                                     action: #selector(importCSVAction),
                                     keyEquivalent: "")
         importItem.target = self
+        importItem.image = LucideIcon.download.image(size: 14)
         fileMenu.addItem(importItem)
         let importTEItem = NSMenuItem(title: "TextExpander importieren…",
                                       action: #selector(importTextExpanderAction),
                                       keyEquivalent: "")
         importTEItem.target = self
+        importTEItem.image = LucideIcon.download.image(size: 14)
         fileMenu.addItem(importTEItem)
         fileMenu.addItem(.separator())
         let exportItem = NSMenuItem(title: "Exportieren…",
                                     action: #selector(exportCSVAction),
                                     keyEquivalent: "")
         exportItem.target = self
+        exportItem.image = LucideIcon.upload.image(size: 14)
         fileMenu.addItem(exportItem)
         fileItem.submenu = fileMenu
 
@@ -1685,7 +1057,7 @@ class SnippetEditorWindowController: NSObject, NSWindowDelegate {
         AppDelegate.shared?.statusBar.rebuild()
     }
 
-    private func buildWindow() {
+    func buildWindow() {
         folderVC = FolderViewController()
         listVC = SnippetListViewController()
         editorVC = SnippetEditorViewController()
@@ -1709,30 +1081,33 @@ class SnippetEditorWindowController: NSObject, NSWindowDelegate {
         // Set explicit initial frames so NSSplitView has a valid starting layout.
         // The split view uses these widths on the first run; autosave overrides on
         // subsequent runs. Heights are corrected automatically when the window shows.
-        let h = CGFloat(580)
+        let h = CGFloat(700)
         let d = CGFloat(1)  // thin divider
-        folderVC.view.frame = NSRect(x: 0,               y: 0, width: 180, height: h)
-        listVC.view.frame   = NSRect(x: 180 + d,         y: 0, width: 230, height: h)
-        editorVC.view.frame = NSRect(x: 180 + d + 230 + d, y: 0, width: 549, height: h)
+        folderVC.view.frame = NSRect(x: 0,               y: 0, width: 210, height: h)
+        listVC.view.frame   = NSRect(x: 210 + d,         y: 0, width: 290, height: h)
+        editorVC.view.frame = NSRect(x: 210 + d + 290 + d, y: 0, width: 638, height: h)
         sv.addSubview(folderVC.view)
         sv.addSubview(listVC.view)
         sv.addSubview(editorVC.view)
 
-        // New autosave name — old "JellyfishSplitView" entry had corrupted zero
-        // positions from a prior NSSplitViewController run and would snap dividers to 0.
-        sv.autosaveName = NSSplitView.AutosaveName("JellyfishSplitViewColumns")
+        // New autosave name — older entries hold corrupted zero positions or
+        // widths that are too narrow for the current layout.
+        sv.autosaveName = NSSplitView.AutosaveName("JellyfishSplitViewColumns3")
         containerVC.view = sv
 
         let w = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 960, height: 580),
-            styleMask: [.titled, .closable, .resizable, .miniaturizable],
+            contentRect: NSRect(x: 0, y: 0, width: 1140, height: 700),
+            styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
             backing: .buffered,
             defer: false
         )
         w.title = "Jellyfish"
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        w.backgroundColor = Theme.canvas
         w.delegate = self
         w.isReleasedWhenClosed = false
-        w.minSize = NSSize(width: 700, height: 420)
+        w.minSize = NSSize(width: 820, height: 480)
         w.contentViewController = containerVC
 
         w.setFrameAutosaveName("JellyfishMainWindow")
@@ -1761,8 +1136,8 @@ extension SnippetEditorWindowController: NSSplitViewDelegate {
                    ofSubviewAt dividerIndex: Int) -> CGFloat {
         let d = splitView.dividerThickness
         switch dividerIndex {
-        case 0: return 160
-        case 1: return splitView.subviews[0].frame.maxX + d + 160
+        case 0: return 180
+        case 1: return splitView.subviews[0].frame.maxX + d + 220
         default: return proposedMin
         }
     }
@@ -1771,8 +1146,8 @@ extension SnippetEditorWindowController: NSSplitViewDelegate {
                    constrainMaxCoordinate proposedMax: CGFloat,
                    ofSubviewAt dividerIndex: Int) -> CGFloat {
         switch dividerIndex {
-        case 0: return 220
-        case 1: return splitView.frame.width - 270
+        case 0: return 280
+        case 1: return splitView.frame.width - 400
         default: return proposedMax
         }
     }
@@ -1788,7 +1163,10 @@ extension SnippetEditorWindowController: FolderViewControllerDelegate {
     func folderSelectionChanged() {
         listVC.currentFolderId = folderVC.selectedFolderId
         listVC.reload()
-        editorVC.showEmpty()
+        // Ohne Auswahl bliebe der Editor leer, obwohl der Ordner Bausteine enthält.
+        if listVC.selectedSnippet == nil { listVC.selectFirst() }
+        if listVC.selectedSnippet == nil { editorVC.showEmpty() }
+        folderVC.refreshCells()
     }
 }
 
@@ -1799,5 +1177,9 @@ extension SnippetEditorWindowController: SnippetListViewControllerDelegate {
 
     func snippetDeselected() {
         editorVC.showEmpty()
+    }
+
+    func snippetCountChanged() {
+        folderVC.refreshCells()
     }
 }

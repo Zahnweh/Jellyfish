@@ -1,225 +1,52 @@
 import Cocoa
+import SwiftUI
 
 final class PreferencesWindowController: NSObject {
     static let shared = PreferencesWindowController()
 
     private var window: NSWindow?
-    private weak var loginItemCheckbox: NSButton?
-    private weak var syncPathLabel: NSTextField?
-    private weak var syncResetButton: NSButton?
-    private weak var teamPathLabel: NSTextField?
-    private weak var teamResetButton: NSButton?
+    private let model = PreferencesModel()
 
     func show() {
         if window == nil { buildWindow() }
-        loginItemCheckbox?.state = LoginItemManager.isEnabled ? .on : .off
         updateSyncUI()
         window?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }
 
     private func updateSyncUI() {
-        if let url = SnippetManager.shared.syncFolderURL {
-            syncPathLabel?.stringValue = url.path
-            syncPathLabel?.textColor = .labelColor
-            syncResetButton?.isHidden = false
-        } else {
-            syncPathLabel?.stringValue = "Lokal (kein Sync)"
-            syncPathLabel?.textColor = .secondaryLabelColor
-            syncResetButton?.isHidden = true
-        }
-
-        if let url = SnippetManager.shared.teamFolderURL {
-            teamPathLabel?.stringValue = url.path
-            teamPathLabel?.textColor = .labelColor
-            teamResetButton?.isHidden = false
-        } else {
-            teamPathLabel?.stringValue = "Nicht konfiguriert"
-            teamPathLabel?.textColor = .secondaryLabelColor
-            teamResetButton?.isHidden = true
-        }
-    }
-
-    private func makeSectionLabel(_ title: String) -> NSTextField {
-        let l = NSTextField(labelWithString: title)
-        l.font = NSFont.boldSystemFont(ofSize: 13)
-        l.translatesAutoresizingMaskIntoConstraints = false
-        return l
-    }
-
-    private func makeHintLabel(_ text: String) -> NSTextField {
-        let l = NSTextField(wrappingLabelWithString: text)
-        l.font = NSFont.systemFont(ofSize: 11)
-        l.textColor = .secondaryLabelColor
-        l.translatesAutoresizingMaskIntoConstraints = false
-        return l
-    }
-
-    private func makePathLabel() -> NSTextField {
-        let l = NSTextField(labelWithString: "")
-        l.font = NSFont.monospacedSystemFont(ofSize: 10, weight: .regular)
-        l.textColor = .secondaryLabelColor
-        l.lineBreakMode = .byTruncatingMiddle
-        l.translatesAutoresizingMaskIntoConstraints = false
-        return l
+        model.startsAtLogin = LoginItemManager.isEnabled
+        model.syncPath = SnippetManager.shared.syncFolderURL?.path
+        model.teamPath = SnippetManager.shared.teamFolderURL?.path
     }
 
     private func buildWindow() {
-        let pad: CGFloat = 24
-
-        // MARK: Allgemein
-
-        let generalLabel = makeSectionLabel("Allgemein")
-
-        let checkbox = NSButton(checkboxWithTitle: "Beim Login starten",
-                                target: self,
-                                action: #selector(toggleLoginItem(_:)))
-        checkbox.state = LoginItemManager.isEnabled ? .on : .off
-        checkbox.translatesAutoresizingMaskIntoConstraints = false
-        loginItemCheckbox = checkbox
-
-        // MARK: Persönlicher Sync
-
-        let syncLabel = makeSectionLabel("Persönlicher Sync")
-        let syncHint = makeHintLabel(
-            "Wähle einen Ordner in iCloud Drive, Dropbox o. ä., um deine Snippets " +
-            "auf all deinen eigenen Geräten zu synchronisieren.")
-
-        let syncPath = makePathLabel()
-        syncPathLabel = syncPath
-
-        let syncChoose = NSButton(title: "Ordner wählen…", target: self,
-                                  action: #selector(chooseSyncFolder))
-        syncChoose.bezelStyle = .rounded
-        syncChoose.translatesAutoresizingMaskIntoConstraints = false
-
-        let syncReset = NSButton(title: "Lokal zurücksetzen", target: self,
-                                 action: #selector(resetSyncFolder))
-        syncReset.bezelStyle = .rounded
-        syncReset.translatesAutoresizingMaskIntoConstraints = false
-        syncReset.isHidden = true
-        syncResetButton = syncReset
-
-        let syncButtons = NSStackView(views: [syncChoose, syncReset])
-        syncButtons.orientation = .horizontal
-        syncButtons.spacing = 8
-        syncButtons.translatesAutoresizingMaskIntoConstraints = false
-
-        // MARK: Team-Sync
-
-        let teamLabel = makeSectionLabel("Team-Sync")
-        let teamHint = makeHintLabel(
-            "Wähle einen gemeinsamen Ordner (z. B. ein geteilter Dropbox-Ordner), " +
-            "um einzelne Snippet-Ordner mit deinem Team zu teilen. " +
-            "Ordner als geteilt markieren: Rechtsklick in der Sidebar → \"Mit Team teilen\".")
-
-        let teamPath = makePathLabel()
-        teamPathLabel = teamPath
-
-        let teamChoose = NSButton(title: "Ordner wählen…", target: self,
-                                  action: #selector(chooseTeamFolder))
-        teamChoose.bezelStyle = .rounded
-        teamChoose.translatesAutoresizingMaskIntoConstraints = false
-
-        let teamReset = NSButton(title: "Team-Sync entfernen", target: self,
-                                 action: #selector(resetTeamFolder))
-        teamReset.bezelStyle = .rounded
-        teamReset.translatesAutoresizingMaskIntoConstraints = false
-        teamReset.isHidden = true
-        teamResetButton = teamReset
-
-        let teamButtons = NSStackView(views: [teamChoose, teamReset])
-        teamButtons.orientation = .horizontal
-        teamButtons.spacing = 8
-        teamButtons.translatesAutoresizingMaskIntoConstraints = false
-
-        // MARK: Layout
-
-        let content = NSView()
-        content.translatesAutoresizingMaskIntoConstraints = false
-        for v in [generalLabel, checkbox,
-                  syncLabel, syncHint, syncPath, syncButtons,
-                  teamLabel, teamHint, teamPath, teamButtons] {
-            content.addSubview(v)
-        }
-
-        NSLayoutConstraint.activate([
-            generalLabel.topAnchor.constraint(equalTo: content.topAnchor),
-            generalLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            generalLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-
-            checkbox.topAnchor.constraint(equalTo: generalLabel.bottomAnchor, constant: 12),
-            checkbox.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            checkbox.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-
-            syncLabel.topAnchor.constraint(equalTo: checkbox.bottomAnchor, constant: 24),
-            syncLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            syncLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-
-            syncHint.topAnchor.constraint(equalTo: syncLabel.bottomAnchor, constant: 8),
-            syncHint.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            syncHint.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-
-            syncPath.topAnchor.constraint(equalTo: syncHint.bottomAnchor, constant: 10),
-            syncPath.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            syncPath.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-
-            syncButtons.topAnchor.constraint(equalTo: syncPath.bottomAnchor, constant: 10),
-            syncButtons.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-
-            teamLabel.topAnchor.constraint(equalTo: syncButtons.bottomAnchor, constant: 24),
-            teamLabel.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            teamLabel.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-
-            teamHint.topAnchor.constraint(equalTo: teamLabel.bottomAnchor, constant: 8),
-            teamHint.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            teamHint.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-
-            teamPath.topAnchor.constraint(equalTo: teamHint.bottomAnchor, constant: 10),
-            teamPath.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            teamPath.trailingAnchor.constraint(equalTo: content.trailingAnchor),
-
-            teamButtons.topAnchor.constraint(equalTo: teamPath.bottomAnchor, constant: 10),
-            teamButtons.leadingAnchor.constraint(equalTo: content.leadingAnchor),
-            teamButtons.bottomAnchor.constraint(equalTo: content.bottomAnchor),
-        ])
-
-        let wrapper = NSView()
-        wrapper.addSubview(content)
-        NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: wrapper.topAnchor, constant: pad),
-            content.leadingAnchor.constraint(equalTo: wrapper.leadingAnchor, constant: pad),
-            content.trailingAnchor.constraint(equalTo: wrapper.trailingAnchor, constant: -pad),
-            content.bottomAnchor.constraint(equalTo: wrapper.bottomAnchor, constant: -pad),
-            content.widthAnchor.constraint(equalToConstant: 340),
-        ])
-
-        wrapper.frame = CGRect(x: 0, y: 0, width: 388, height: 600)
-        wrapper.layoutSubtreeIfNeeded()
-        let h = content.fittingSize.height + pad * 2
-
-        let w = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 388, height: h),
-            styleMask: [.titled, .closable],
-            backing: .buffered,
-            defer: false
-        )
+        let view = PreferencesView(
+            model: model,
+            toggleLogin: { [weak self] in
+                LoginItemManager.isEnabled ? LoginItemManager.disable() : LoginItemManager.enable()
+                self?.updateSyncUI()
+            },
+            chooseSync: { [weak self] in self?.chooseSyncFolder() },
+            resetSync: { [weak self] in self?.resetSyncFolder() },
+            chooseTeam: { [weak self] in self?.chooseTeamFolder() },
+            resetTeam: { [weak self] in self?.resetTeamFolder() })
+        let host = NSHostingController(rootView: view)
+        host.sizingOptions = .preferredContentSize
+        let w = NSWindow(contentViewController: host)
+        w.styleMask = [.titled, .closable, .fullSizeContentView]
         w.title = "Einstellungen"
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        w.backgroundColor = Theme.column
         w.isReleasedWhenClosed = false
         w.center()
-        w.contentView = wrapper
         window = w
-
-        updateSyncUI()
-    }
-
-    @objc private func toggleLoginItem(_ sender: NSButton) {
-        LoginItemManager.isEnabled ? LoginItemManager.disable() : LoginItemManager.enable()
     }
 
     // MARK: - Personal sync actions
 
-    @objc private func chooseSyncFolder() {
+    private func chooseSyncFolder() {
         openFolderPanel(
             message: "Wähle den Ordner, in dem Jellyfish deine eigenen Snippets synchronisiert."
         ) { [weak self] url in
@@ -235,7 +62,7 @@ final class PreferencesWindowController: NSObject {
         }
     }
 
-    @objc private func resetSyncFolder() {
+    private func resetSyncFolder() {
         confirmReset(
             title: "Persönlichen Sync-Ordner entfernen?",
             info: "Jellyfish speichert deine Snippets wieder lokal. Die Daten im Sync-Ordner bleiben erhalten."
@@ -247,7 +74,7 @@ final class PreferencesWindowController: NSObject {
 
     // MARK: - Team sync actions
 
-    @objc private func chooseTeamFolder() {
+    private func chooseTeamFolder() {
         openFolderPanel(
             message: "Wähle den gemeinsamen Ordner für Team-Snippets (z. B. ein geteilter Dropbox-Ordner)."
         ) { [weak self] url in
@@ -264,7 +91,7 @@ final class PreferencesWindowController: NSObject {
         }
     }
 
-    @objc private func resetTeamFolder() {
+    private func resetTeamFolder() {
         confirmReset(
             title: "Team-Sync entfernen?",
             info: "Team-Ordner werden wieder zu persönlichen Ordnern. Die Daten im Team-Ordner bleiben erhalten."
@@ -312,5 +139,94 @@ final class PreferencesWindowController: NSObject {
             guard response == .alertFirstButtonReturn else { return }
             completion()
         }
+    }
+}
+
+// MARK: - Ansicht
+
+final class PreferencesModel: ObservableObject {
+    @Published var startsAtLogin = false
+    @Published var syncPath: String?
+    @Published var teamPath: String?
+}
+
+struct PreferencesView: View {
+    @ObservedObject var model: PreferencesModel
+    let toggleLogin: () -> Void
+    let chooseSync: () -> Void
+    let resetSync: () -> Void
+    let chooseTeam: () -> Void
+    let resetTeam: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Einstellungen").font(.system(size: 20, weight: .semibold)).padding(.bottom, 2)
+
+            section(.power, "Beim Login starten", "Jellyfish läuft dann immer im Hintergrund mit.") {
+                Toggle("Beim Login starten", isOn: Binding(get: { model.startsAtLogin }, set: { _ in toggleLogin() }))
+                    .toggleStyle(.switch).labelsHidden().tint(Color(nsColor: Theme.accent))
+            }
+            section(.cloud, "Persönlicher Sync",
+                    "Ein Ordner in iCloud Drive, Dropbox o. ä. hält deine Bausteine auf all deinen Geräten gleich.") {
+                EmptyView()
+            } footer: {
+                folder(model.syncPath, empty: "Lokal, kein Sync", reset: "Lokal zurücksetzen",
+                       choose: chooseSync, onReset: resetSync)
+            }
+            section(.users, "Team-Sync",
+                    "Über einen gemeinsamen Ordner teilst du einzelne Baustein-Ordner mit deinem Team. "
+                        + "Zum Teilen: Rechtsklick auf den Ordner, dann „Mit Team teilen“.") {
+                EmptyView()
+            } footer: {
+                folder(model.teamPath, empty: "Nicht eingerichtet", reset: "Team-Sync entfernen",
+                       choose: chooseTeam, onReset: resetTeam)
+            }
+        }
+        .padding(.horizontal, 24)
+        .padding(.top, 40)
+        .padding(.bottom, 24)
+        .frame(width: 480)
+    }
+
+    private func section(_ icon: LucideIcon, _ title: String, _ hint: String,
+                         @ViewBuilder accessory: () -> some View,
+                         @ViewBuilder footer: () -> some View = { EmptyView() }) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            LucideView(icon, size: 16)
+                .foregroundStyle(Color(nsColor: Theme.accent))
+                .frame(width: 32, height: 32)
+                .background(Color(nsColor: Theme.accentSoft), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.system(size: 13.5, weight: .semibold))
+                Text(hint).font(.system(size: 12)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                footer()
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            accessory()
+        }
+        .padding(14)
+        .card()
+    }
+
+    private func folder(_ path: String?, empty: String, reset: String,
+                        choose: @escaping () -> Void, onReset: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                LucideView(.folder, size: 13)
+                Text(path ?? empty)
+                    .font(path == nil ? .system(size: 12) : .system(size: 11.5, design: .monospaced))
+                    .lineLimit(1).truncationMode(.middle)
+                    .help(path ?? "")
+                Spacer(minLength: 0)
+            }
+            .foregroundStyle(path == nil ? .secondary : .primary)
+            .fieldBox()
+            HStack(spacing: 6) {
+                Button("Ordner wählen …", action: choose).buttonStyle(AppButtonStyle(look: .soft))
+                if path != nil { Button(reset, action: onReset).buttonStyle(AppButtonStyle(look: .danger)) }
+            }
+        }
+        .padding(.top, 8)
     }
 }
