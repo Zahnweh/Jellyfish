@@ -345,14 +345,18 @@ class KeyboardMonitor {
     // MARK: - RTF static placeholder resolution
 
     private func replaceAll(_ placeholder: String, with value: String, in attrStr: NSMutableAttributedString) {
+        var start = 0
         while true {
-            let found = (attrStr.string as NSString).range(of: placeholder)
+            let rest = NSRange(location: start, length: attrStr.length - start)
+            let found = (attrStr.string as NSString).range(of: placeholder, range: rest)
             guard found.location != NSNotFound else { break }
             attrStr.replaceCharacters(in: found, with: value)
+            // Hinter dem Eingesetzten weitersuchen: Es kann den Platzhalter selbst enthalten.
+            start = found.location + (value as NSString).length
         }
     }
 
-    private func resolveStaticPlaceholders(in attrStr: NSMutableAttributedString, clipboardText: String) {
+    func resolveStaticPlaceholders(in attrStr: NSMutableAttributedString, clipboardText: String) {
         replaceAll("{ZWISCHENABLAGE}", with: clipboardText, in: attrStr)
         let now = Date()
         for ph in DatePlaceholder.allCases {
