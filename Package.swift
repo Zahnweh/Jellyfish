@@ -10,6 +10,11 @@ let package = Package(
             name: "Jellyfish",
             dependencies: [],
             path: "Sources/Jellyfish",
+        ),
+        .testTarget(
+            name: "JellyfishTests",
+            dependencies: ["Jellyfish"],
+            path: "Tests/JellyfishTests"
         )
     ]
 )

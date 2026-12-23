@@ -11,7 +11,7 @@ APP_BUNDLE   := $(STAGE_DIR)/$(APP_NAME).app
 CONTENTS     := $(APP_BUNDLE)/Contents
 DMG_NAME     := build/$(APP_NAME)-$(APP_VERSION).dmg
 
-.PHONY: all release bundle dmg install clean
+.PHONY: all release bundle dmg install test clean
 
 all: release
 
@@ -74,6 +74,19 @@ install: release
 	cp -R "$(APP_BUNDLE)" /Applications/
 	open "/Applications/$(APP_NAME).app"
 	@echo "✅ $(APP_NAME) installiert und gestartet"
+
+# ── Test ───────────────────────────────────────────────────────────────────────
+# Ohne Xcode (nur Command Line Tools) findet Swift das Testing-Framework nicht
+# von allein, deshalb die Suchpfade.
+CLT_DEV      := /Library/Developer/CommandLineTools/Library/Developer
+TEST_FLAGS   := $(if $(findstring CommandLineTools,$(shell xcode-select -p)),\
+	-Xswiftc -F -Xswiftc $(CLT_DEV)/Frameworks \
+	-Xlinker -F -Xlinker $(CLT_DEV)/Frameworks \
+	-Xlinker -rpath -Xlinker $(CLT_DEV)/Frameworks \
+	-Xlinker -rpath -Xlinker $(CLT_DEV)/usr/lib)
+
+test:
+	swift test $(TEST_FLAGS)
 
 # ── Clean ──────────────────────────────────────────────────────────────────────
 clean:
