@@ -290,9 +290,7 @@ class KeyboardMonitor {
         let pb = NSPasteboard.general
         let htmlUTI  = NSPasteboard.PasteboardType("public.html")
         let htmlMIME = NSPasteboard.PasteboardType("text/html")
-        let prevString = pb.string(forType: .string)
-        let prevRTF    = pb.data(forType: .rtf)
-        let prevHTML   = pb.data(forType: htmlUTI)
+        let previous = PasteboardSnapshot(of: pb)
 
         pb.clearContents()
         if let rtf  = rtfData  { pb.setData(rtf,  forType: .rtf) }
@@ -306,48 +304,14 @@ class KeyboardMonitor {
             self.postKey(keyCode: 9, keyDown: true, flags: .maskCommand)
             self.postKey(keyCode: 9, keyDown: false, flags: .maskCommand)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                pb.clearContents()
-                if let prev = prevRTF    { pb.setData(prev, forType: .rtf) }
-                if let prev = prevHTML   { pb.setData(prev, forType: htmlUTI) }
-                if let prev = prevString { pb.setString(prev, forType: .string) }
-            }
-        }
-    }
-
-    private func paste(rtf: Data, plainFallback: String) {
-        let pb = NSPasteboard.general
-        let previousString = pb.string(forType: .string)
-        let previousRTF = pb.data(forType: .rtf)
-        let htmlType = NSPasteboard.PasteboardType("public.html")
-        let previousHTML = pb.data(forType: htmlType)
-
-        pb.clearContents()
-        pb.setData(rtf, forType: .rtf)
-        pb.setString(plainFallback, forType: .string)
-
-        // HTML für Browser und Web-Editoren (z.B. WordPress)
-        if let attrStr = NSAttributedString(rtf: rtf, documentAttributes: nil),
-           let htmlData = simpleHTML(from: attrStr) {
-            pb.setData(htmlData, forType: htmlType)
-            pb.setData(htmlData, forType: NSPasteboard.PasteboardType("text/html"))
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            self.postKey(keyCode: 9, keyDown: true, flags: .maskCommand)
-            self.postKey(keyCode: 9, keyDown: false, flags: .maskCommand)
-
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                pb.clearContents()
-                if let prev = previousRTF { pb.setData(prev, forType: .rtf) }
-                if let prev = previousHTML { pb.setData(prev, forType: htmlType) }
-                if let prev = previousString { pb.setString(prev, forType: .string) }
+                previous.restore(to: pb)
             }
         }
     }
 
     private func paste(_ text: String) {
         let pb = NSPasteboard.general
-        let previous = pb.string(forType: .string)
+        let previous = PasteboardSnapshot(of: pb)
         pb.clearContents()
         pb.setString(text, forType: .string)
 
@@ -356,8 +320,7 @@ class KeyboardMonitor {
             self.postKey(keyCode: 9, keyDown: false, flags: .maskCommand)
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                pb.clearContents()
-                if let prev = previous { pb.setString(prev, forType: .string) }
+                previous.restore(to: pb)
             }
         }
     }
