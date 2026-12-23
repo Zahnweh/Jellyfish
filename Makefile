@@ -11,6 +11,9 @@ STAGE_DIR    := $(or $(TMPDIR),/tmp)/jellyfish-build
 APP_BUNDLE   := $(STAGE_DIR)/$(APP_NAME).app
 CONTENTS     := $(APP_BUNDLE)/Contents
 DMG_NAME     := build/$(APP_NAME)-$(APP_VERSION).dmg
+INSTALL_DIR  := /Applications
+# Die alte App zuerst entfernen: Übrig gebliebene Dateien machen die Signatur ungültig.
+COPY_APP      = rm -rf "$(INSTALL_DIR)/$(APP_NAME).app" && cp -R "$(APP_BUNDLE)" "$(INSTALL_DIR)/"
 
 .PHONY: all release bundle dmg install test clean
 
@@ -61,14 +64,14 @@ dmg: release
 	rm -f "build/$(APP_NAME)_rw.dmg"
 	@echo "✅ $(DMG_NAME) erstellt"
 	@pkill $(APP_NAME) 2>/dev/null || true
-	cp -R "$(APP_BUNDLE)" /Applications/
-	@echo "✅ /Applications/$(APP_NAME).app aktualisiert"
+	$(COPY_APP)
+	@echo "✅ $(INSTALL_DIR)/$(APP_NAME).app aktualisiert"
 
 # ── Install ────────────────────────────────────────────────────────────────────
 install: release
 	@pkill $(APP_NAME) 2>/dev/null || true
-	cp -R "$(APP_BUNDLE)" /Applications/
-	open "/Applications/$(APP_NAME).app"
+	$(COPY_APP)
+	open "$(INSTALL_DIR)/$(APP_NAME).app"
 	@echo "✅ $(APP_NAME) installiert und gestartet"
 
 # ── Test ───────────────────────────────────────────────────────────────────────
