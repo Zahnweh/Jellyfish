@@ -191,6 +191,17 @@ extension JellyfishTests {
             #expect(DropdownPlaceholder.parse(in: view.rawText).first?.options == ["10:00 Uhr", "11:00 Uhr"])
         }
 
+        /// Erst beim Einfügen wird aus {HH:MM} etwas wie "09:55", das wie eine Gruppennummer aussieht.
+        @Test(arguments: ["{HH:MM} Uhr", "{HH}:00 Uhr", "{RECHNUNG|+1|Stunde|HH:MM}", "{KW}: Kalenderwoche"])
+        func optionsStartingWithTheCurrentTimeStayComplete(_ option: String) throws {
+            let (view, window) = editor("")
+            defer { window.close() }
+            view.apply(ChoiceEdit(options: [option, "später"]), to: nil)
+            let now = Date()
+            func resolve(_ text: String) -> String { DateArithmetic.resolve(in: DatePlaceholder.resolve(in: text, at: now), at: now) }
+            #expect(DropdownPlaceholder.parse(in: resolve(view.rawText)).first?.options == [resolve(option), "später"])
+        }
+
         @Test func specialCharactersCannotBreakThePlaceholder() throws {
             let model = ChoiceEditorModel(options: ["a|b", "{c}", "{TT.MM.JJJJ}", "  "])
             #expect(try #require(model.result).options == ["a/b", "(c)", "{TT.MM.JJJJ}"])

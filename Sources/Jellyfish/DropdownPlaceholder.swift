@@ -17,8 +17,10 @@ struct DropdownPlaceholder {
 
     /// Eine erste Option wie "10:00 Uhr" sieht aus wie eine Gruppennummer und würde beim
     /// Lesen abgeschnitten. Mit ausdrücklicher Gruppe davor bleibt sie heil.
+    /// Das gilt auch für "{HH:MM} Uhr", das erst beim Einfügen zu "10:00 Uhr" wird.
     static func needsGroup(_ options: [String]) -> Bool {
-        parseInner(options.joined(separator: "|")).groupId != nil
+        let text = DateArithmetic.resolve(in: DatePlaceholder.resolve(in: options.joined(separator: "|")))
+        return parseInner(text).groupId != nil
     }
 
     // MARK: - Parsing
