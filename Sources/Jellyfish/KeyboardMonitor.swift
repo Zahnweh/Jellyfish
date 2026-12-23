@@ -394,7 +394,8 @@ class KeyboardMonitor {
 
             if DropdownPlaceholder.hasPlaceholders(in: mutable.string)
                 || OptionalPlaceholder.hasPlaceholders(in: mutable.string) {
-                let resolvedPlain = snippet.expansion.replacingOccurrences(of: "{ZWISCHENABLAGE}", with: clipboardText)
+                let resolvedPlain = DateArithmetic.resolve(in: DatePlaceholder.resolve(in: snippet.expansion))
+                    .replacingOccurrences(of: "{ZWISCHENABLAGE}", with: clipboardText)
                 SnippetPreviewWindowController.shared.show(expansion: resolvedPlain, rtfAttrStr: mutable) { [weak self] final, resolvedAttrStr in
                     if let resolvedAttrStr {
                         self?.paste(attrStr: resolvedAttrStr, plainFallback: final)

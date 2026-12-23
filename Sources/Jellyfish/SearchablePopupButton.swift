@@ -30,6 +30,23 @@ final class SearchablePopupButton: NSButton, DropdownControl {
     private var allOptions: [String] = []
     private(set) var selectedTitle: String = ""
 
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        isBordered = false
+        font = .systemFont(ofSize: 13)
+        alignment = .left
+        lineBreakMode = .byTruncatingTail
+        setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func draw(_ dirtyRect: NSRect) {
+        SelectChrome.draw(in: bounds, isHighlighted: isHighlighted)
+        // Platz für Rand und Pfeil lassen
+        cell?.drawInterior(withFrame: NSRect(x: 9, y: 0, width: bounds.width - 36, height: bounds.height), in: self)
+    }
+
     func configure(options: [String]) {
         allOptions = options
         selectedTitle = options.first ?? ""
@@ -58,14 +75,14 @@ final class SearchablePopupButton: NSButton, DropdownControl {
 
         guard let buttonWindow = window else { return }
 
-        // Breite = Elternfenster; X = linksbündig mit Elternfenster; Y = unterhalb des Buttons
-        let pickerW: CGFloat = buttonWindow.frame.width
+        // Bündig unter dem Button, aber breit genug für längere Einträge
+        let pickerW: CGFloat = max(bounds.width, 340)
         let pickerH: CGFloat = 260
         let buttonInWindow = convert(bounds, to: nil)
         let buttonOnScreen = buttonWindow.convertToScreen(buttonInWindow)
         let pickerOrigin = NSPoint(
-            x: buttonWindow.frame.minX,
-            y: buttonOnScreen.minY - pickerH
+            x: buttonOnScreen.minX,
+            y: buttonOnScreen.minY - pickerH - 4
         )
 
         let picker = NSPanel(
@@ -111,14 +128,15 @@ final class SearchablePopupButton: NSButton, DropdownControl {
 // MARK: - SearchPickerViewController
 
 private final class SearchPickerViewController: NSViewController,
-    NSTableViewDataSource, NSTableViewDelegate, NSSearchFieldDelegate
+    NSTableViewDataSource, NSTableViewDelegate
 {
     private let allOptions: [String]
     private var filtered: [String]
     private let onSelect: (String) -> Void
     private let panelWidth: CGFloat
 
-    fileprivate var searchField: NSSearchField!
+    private var searchBox: FieldBox!
+    fileprivate var searchField: NSTextField { searchBox.field }
     private var tableView: NSTableView!
 
     init(options: [String], selected: String, width: CGFloat = 400, onSelect: @escaping (String) -> Void) {
@@ -141,11 +159,10 @@ private final class SearchPickerViewController: NSViewController,
         container.translatesAutoresizingMaskIntoConstraints = false
 
         // Suchfeld
-        searchField = NSSearchField()
-        searchField.placeholderString = "Suchen…"
-        searchField.delegate = self
-        searchField.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(searchField)
+        searchBox = FieldBox(placeholder: "Suchen", icon: .search, isClearable: true)
+        searchBox.onChange = { [weak self] in self?.filter($0) }
+        searchBox.onCommand = { [weak self] in self?.handle($0) ?? false }
+        container.addSubview(searchBox)
 
         // Trennlinie
         let sep = NSBox()
@@ -156,11 +173,12 @@ private final class SearchPickerViewController: NSViewController,
         // Tabelle
         tableView = NSTableView()
         tableView.headerView = nil
-        tableView.rowHeight = 20
-        tableView.intercellSpacing = NSSize(width: 0, height: 2)
+        tableView.rowHeight = 28
+        tableView.intercellSpacing = .zero
+        tableView.backgroundColor = .clear
         tableView.dataSource = self
         tableView.delegate   = self
-        tableView.doubleAction = #selector(rowDoubleClicked)
+        tableView.action = #selector(rowClicked)
         tableView.target = self
         tableView.style = .plain
         tableView.usesAlternatingRowBackgroundColors = false
@@ -174,16 +192,17 @@ private final class SearchPickerViewController: NSViewController,
         scroll.hasVerticalScroller = true
         scroll.autohidesScrollers  = true
         scroll.borderType = .noBorder
+        scroll.drawsBackground = false
         scroll.documentView = tableView
         scroll.translatesAutoresizingMaskIntoConstraints = false
         container.addSubview(scroll)
 
         NSLayoutConstraint.activate([
-            searchField.topAnchor.constraint(equalTo: container.topAnchor, constant: 8),
-            searchField.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 8),
-            searchField.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -8),
+            searchBox.topAnchor.constraint(equalTo: container.topAnchor, constant: 8),
+            searchBox.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 8),
+            searchBox.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -8),
 
-            sep.topAnchor.constraint(equalTo: searchField.bottomAnchor, constant: 6),
+            sep.topAnchor.constraint(equalTo: searchBox.bottomAnchor, constant: 6),
             sep.leadingAnchor.constraint(equalTo: container.leadingAnchor),
             sep.trailingAnchor.constraint(equalTo: container.trailingAnchor),
 
@@ -202,8 +221,8 @@ private final class SearchPickerViewController: NSViewController,
 
     // MARK: - Suche
 
-    func controlTextDidChange(_ obj: Notification) {
-        let query = searchField.stringValue.lowercased()
+    private func filter(_ text: String) {
+        let query = text.lowercased()
         filtered = query.isEmpty
             ? allOptions
             : allOptions.filter { $0.lowercased().contains(query) }
@@ -212,18 +231,24 @@ private final class SearchPickerViewController: NSViewController,
     }
 
     // Enter im Suchfeld → erste Zeile übernehmen
-    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+    private func handle(_ commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.cancelOperation(_:)), searchBox.text.isEmpty {
+            cancelOperation(nil)
+            return true
+        }
         if commandSelector == #selector(NSResponder.insertNewline(_:)) {
             confirmSelection()
             return true
         }
         if commandSelector == #selector(NSResponder.moveDown(_:)) {
+            guard !filtered.isEmpty else { return true }
             let next = min(tableView.selectedRow + 1, filtered.count - 1)
             tableView.selectRowIndexes(IndexSet(integer: next), byExtendingSelection: false)
             tableView.scrollRowToVisible(next)
             return true
         }
         if commandSelector == #selector(NSResponder.moveUp(_:)) {
+            guard !filtered.isEmpty else { return true }
             let prev = max(tableView.selectedRow - 1, 0)
             tableView.selectRowIndexes(IndexSet(integer: prev), byExtendingSelection: false)
             tableView.scrollRowToVisible(prev)
@@ -232,7 +257,7 @@ private final class SearchPickerViewController: NSViewController,
         return false
     }
 
-    @objc private func rowDoubleClicked() { confirmSelection() }
+    @objc private func rowClicked() { confirmSelection() }
 
     private func confirmSelection() {
         let row = tableView.selectedRow
@@ -255,8 +280,8 @@ private final class SearchPickerViewController: NSViewController,
                     v.addSubview(tf)
                     v.textField = tf
                     NSLayoutConstraint.activate([
-                        tf.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 6),
-                        tf.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -6),
+                        tf.leadingAnchor.constraint(equalTo: v.leadingAnchor, constant: 16),
+                        tf.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -16),
                         tf.centerYAnchor.constraint(equalTo: v.centerYAnchor),
                     ])
                     v.identifier = id
@@ -267,9 +292,11 @@ private final class SearchPickerViewController: NSViewController,
         return cell
     }
 
+    func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { SoftRowView() }
+
     func tableViewSelectionDidChange(_ notification: Notification) {
-        // Nur visuelles Highlighting – Auswahl erst bei Enter/Doppelklick bestätigen.
+        // Nur visuelles Highlighting – Auswahl erst bei Enter/Klick bestätigen.
         // Hier KEIN onSelect(), sonst schließt sich der Picker beim programmatischen
-        // selectRowIndexes(0) in controlTextDidChange.
+        // selectRowIndexes(0) in filter(_:).
     }
 }

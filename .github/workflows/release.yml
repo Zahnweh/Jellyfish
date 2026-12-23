@@ -22,7 +22,10 @@ jobs:
         run: swift package resolve
 
       - name: Release Build
-        run: swift build -c release
+        # Ohne die SDK-Angabe trägt Swift ab Xcode 27 macOS 13 ein, und macOS zeigt die App im alten Stil.
+        run: |
+          swift build -c release -Xlinker -platform_version -Xlinker macos \
+            -Xlinker 13.0 -Xlinker "$(xcrun --sdk macosx --show-sdk-version)"
 
       - name: Zertifikat importieren
         run: |
@@ -38,8 +41,7 @@ jobs:
         run: |
           APP=build/Jellyfish.app
           CONTENTS=$APP/Contents
-          ARCH=$(uname -m)
-          BUILD_DIR=.build/${ARCH}-apple-macosx/release
+          BUILD_DIR=$(swift build -c release --show-bin-path)
 
           rm -rf "$APP"
           mkdir -p "$CONTENTS/MacOS" "$CONTENTS/Resources"
@@ -52,7 +54,7 @@ jobs:
           test -f "$CONTENTS/Resources/Assets.car" || { echo "::error::actool hat kein Assets.car erzeugt"; exit 1; }
           cp Sources/Jellyfish/StatusBarTemplate@2x.png "$CONTENTS/Resources/"
           cp Sources/Jellyfish/snippets.json "$CONTENTS/Resources/"
-          cp Sources/Jellyfish/icon-*.svg "$CONTENTS/Resources/"
+          cp Resources/Lucide-LICENSE.txt "$CONTENTS/Resources/"
 
           sed \
             -e "s/\$(APP_VERSION)/${{ steps.version.outputs.VERSION }}/g" \
