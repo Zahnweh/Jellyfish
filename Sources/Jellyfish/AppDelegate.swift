@@ -10,10 +10,31 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         AppDelegate.shared = self
         stripQuarantine()
         NSApp.setActivationPolicy(.accessory)
+        SnippetManager.shared.onProblem = { [weak self] problem in
+            // Nicht mitten im Laden oder Speichern blockieren
+            DispatchQueue.main.async { self?.showStoreProblem(problem) }
+        }
         statusBar.setup()
         keyboardMonitor.start()
         LoginItemManager.enable()
         Updater.checkOnLaunch()
+    }
+
+    private func showStoreProblem(_ problem: StoreProblem) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = problem.errorDescription ?? "Problem mit den Textbausteinen"
+        alert.informativeText = [
+            problem.recoverySuggestion,
+            "Eine Sicherungskopie vom letzten Programmstart liegt, falls vorhanden, unter:\n"
+                + SnippetManager.shared.backupDirectory.path,
+        ].compactMap { $0 }.joined(separator: "\n\n")
+        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: "Im Finder zeigen")
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertSecondButtonReturn {
+            NSWorkspace.shared.activateFileViewerSelecting([problem.url])
+        }
     }
 
     // TCC persistiert Input-Monitoring-Grants nicht für quarantined Apps.

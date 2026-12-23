@@ -66,8 +66,10 @@ final class InMemoryDefaults: UserDefaults {
     }
 }
 
-@MainActor func pump(_ seconds: TimeInterval) {
-    RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+/// Gibt den Main Thread frei, damit Dateiüberwachung und verzögerte Aufrufe laufen.
+/// (Eine verschachtelte RunLoop reicht nicht: Sie leert die Main Queue hier nicht.)
+func pump(_ seconds: TimeInterval) async throws {
+    try await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
 }
 
 @MainActor func firstSubview<T: NSView>(_ type: T.Type, in view: NSView) -> T? {

@@ -31,24 +31,42 @@ class SnippetManager {
     }
 
     private var personalDirectory: URL {
-        if let sync = syncFolderURL {
-            try? FileManager.default.createDirectory(at: sync, withIntermediateDirectories: true)
-            return sync
-        }
+        // Einen fehlenden Sync-Ordner nicht anlegen: Er ist nur gerade nicht erreichbar.
+        if let sync = syncFolderURL { return sync }
         try? FileManager.default.createDirectory(at: supportDirectory, withIntermediateDirectories: true)
         return supportDirectory
     }
 
-    private var storageURL: URL  { personalDirectory.appendingPathComponent("snippets.json") }
-    private var foldersURL: URL  { personalDirectory.appendingPathComponent("folders.json") }
+    private var personalStore: SnippetStore { SnippetStore(directory: personalDirectory) }
+    private var teamStore: SnippetStore? { teamFolderURL.map(SnippetStore.init(directory:)) }
 
-    private var teamStorageURL: URL? { teamFolderURL?.appendingPathComponent("snippets.json") }
-    private var teamFoldersURL: URL? { teamFolderURL?.appendingPathComponent("folders.json") }
+    /// Letzter gut lesbarer Stand beim Programmstart, immer lokal.
+    var backupDirectory: URL { supportDirectory.appendingPathComponent("Backup", isDirectory: true) }
 
     // MARK: - Data
 
     var snippets: [Snippet] = []
     var folders: [SnippetFolder] = []
+
+    // MARK: - Problems
+
+    /// Solange ein Speicherort nicht lesbar ist, wird dort nichts geschrieben.
+    private var personalProblem: StoreProblem?
+    private var teamProblem: StoreProblem?
+    private var unreportedProblems: [StoreProblem] = []
+
+    /// Meldet jedes Problem einmal. Beim Setzen werden frühere Meldungen nachgeholt.
+    var onProblem: ((StoreProblem) -> Void)? {
+        didSet {
+            guard let onProblem else { return }
+            unreportedProblems.forEach(onProblem)
+            unreportedProblems = []
+        }
+    }
+
+    private func report(_ problem: StoreProblem) {
+        if let onProblem { onProblem(problem) } else { unreportedProblems.append(problem) }
+    }
 
     private static var defaultSupportDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
@@ -59,49 +77,68 @@ class SnippetManager {
         self.defaults = defaults
         self.supportDirectory = supportDirectory ?? Self.defaultSupportDirectory
         load()
+        backUp()
         startWatching()
+    }
+
+    private func backUp() {
+        let (personal, team) = splitMemory()
+        if personalProblem == nil, !personal.snippets.isEmpty {
+            personalStore.backUp(to: backupDirectory.appendingPathComponent("personal"))
+        }
+        if let teamStore, teamProblem == nil, !team.snippets.isEmpty {
+            teamStore.backUp(to: backupDirectory.appendingPathComponent("team"))
+        }
     }
 
     // MARK: - Load
 
-    func load() {
-        var allSnippets: [Snippet] = []
-        var allFolders: [SnippetFolder] = []
+    /// - Parameter keepingMemory: Beim Nachladen im Betrieb bleibt der bisherige Stand
+    ///   stehen, wenn ein Speicherort gerade fehlt oder nicht lesbar ist.
+    func load(keepingMemory: Bool = false) {
+        let previous = keepingMemory ? splitMemory() : nil
 
-        // Personal
-        if FileManager.default.fileExists(atPath: storageURL.path),
-           let data = try? Data(contentsOf: storageURL),
-           let decoded = try? JSONDecoder().decode([Snippet].self, from: data) {
-            allSnippets = decoded
-        } else if let bundleURL = Bundle.main.url(forResource: "snippets", withExtension: "json"),
-                  let data = try? Data(contentsOf: bundleURL),
-                  let decoded = try? JSONDecoder().decode([Snippet].self, from: data) {
-            allSnippets = decoded
+        var personal = read(personalStore, problem: &personalProblem)
+            ?? previous?.personal
+            ?? StoreContents(snippets: personalProblem == nil ? Self.sampleSnippets() : [])
+        var team = StoreContents()
+        if let teamStore {
+            team = read(teamStore, problem: &teamProblem) ?? previous?.team ?? StoreContents()
+        } else {
+            teamProblem = nil
         }
 
-        if FileManager.default.fileExists(atPath: foldersURL.path),
-           let data = try? Data(contentsOf: foldersURL),
-           let decoded = try? JSONDecoder().decode([SnippetFolder].self, from: data) {
-            allFolders = decoded.map { var f = $0; f.isShared = false; return f }
-        }
+        for i in personal.folders.indices { personal.folders[i].isShared = false }
+        for i in team.folders.indices { team.folders[i].isShared = true }
+        snippets = personal.snippets + team.snippets
+        folders = personal.folders + team.folders
+    }
 
-        // Team
-        if let url = teamStorageURL,
-           FileManager.default.fileExists(atPath: url.path),
-           let data = try? Data(contentsOf: url),
-           let decoded = try? JSONDecoder().decode([Snippet].self, from: data) {
-            allSnippets += decoded
+    /// `nil`, wenn es noch nichts zu lesen gibt oder das Lesen scheitert (dann ist `problem` gesetzt).
+    private func read(_ store: SnippetStore, problem: inout StoreProblem?) -> StoreContents? {
+        do {
+            let contents = try store.read()
+            problem = nil
+            return contents
+        } catch {
+            let new = error as? StoreProblem ?? .unreadable(store.snippetsURL)
+            if new != problem { report(new) }
+            problem = new
+            return nil
         }
+    }
 
-        if let url = teamFoldersURL,
-           FileManager.default.fileExists(atPath: url.path),
-           let data = try? Data(contentsOf: url),
-           let decoded = try? JSONDecoder().decode([SnippetFolder].self, from: data) {
-            allFolders += decoded.map { var f = $0; f.isShared = true; return f }
-        }
+    private static func sampleSnippets() -> [Snippet] {
+        guard let url = Bundle.main.url(forResource: "snippets", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else { return [] }
+        return (try? JSONDecoder().decode([Snippet].self, from: data)) ?? []
+    }
 
-        snippets = allSnippets
-        folders = allFolders
+    private func splitMemory() -> (personal: StoreContents, team: StoreContents) {
+        let sharedFolderIds = Set(folders.filter(\.isShared).map(\.id))
+        func isShared(_ s: Snippet) -> Bool { s.folderId.map(sharedFolderIds.contains) ?? false }
+        return (StoreContents(snippets: snippets.filter { !isShared($0) }, folders: folders.filter { !$0.isShared }),
+                StoreContents(snippets: snippets.filter(isShared), folders: folders.filter(\.isShared)))
     }
 
     // MARK: - Save
@@ -109,38 +146,21 @@ class SnippetManager {
     func save() {
         isSaving = true
 
-        let sharedFolderIds = Set(folders.filter { $0.isShared }.map { $0.id })
-
-        let personalSnippets = snippets.filter { s in
-            guard let fid = s.folderId else { return true }
-            return !sharedFolderIds.contains(fid)
-        }
-        let personalFolders = folders.filter { !$0.isShared }
-
-        if let data = try? JSONEncoder().encode(personalSnippets) {
-            try? data.write(to: storageURL)
-        }
-        if let data = try? JSONEncoder().encode(personalFolders) {
-            try? data.write(to: foldersURL)
-        }
-
-        let sharedSnippets = snippets.filter { s in
-            guard let fid = s.folderId else { return false }
-            return sharedFolderIds.contains(fid)
-        }
-        let sharedFolders = folders.filter { $0.isShared }
-
-        if let url = teamStorageURL, let data = try? JSONEncoder().encode(sharedSnippets) {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                     withIntermediateDirectories: true)
-            try? data.write(to: url)
-        }
-        if let url = teamFoldersURL, let data = try? JSONEncoder().encode(sharedFolders) {
-            try? data.write(to: url)
-        }
+        let (personal, team) = splitMemory()
+        if personalProblem == nil { write(personal, to: personalStore) }
+        if let teamStore, teamProblem == nil { write(team, to: teamStore) }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.isSaving = false
+        }
+    }
+
+    private func write(_ contents: StoreContents, to store: SnippetStore) {
+        if let data = try? JSONEncoder().encode(contents.snippets) {
+            try? data.write(to: store.snippetsURL)
+        }
+        if let data = try? JSONEncoder().encode(contents.folders) {
+            try? data.write(to: store.foldersURL)
         }
     }
 
@@ -156,9 +176,8 @@ class SnippetManager {
             defaults.removeObject(forKey: syncFolderKey)
         }
 
-        if FileManager.default.fileExists(atPath: storageURL.path) {
-            load()
-        } else {
+        load()
+        if personalProblem == nil, !FileManager.default.fileExists(atPath: personalStore.snippetsURL.path) {
             snippets = currentSnippets
             folders = currentFolders
             save()
@@ -225,7 +244,7 @@ class SnippetManager {
         )
         s.setEventHandler { [weak self] in
             guard let self, !self.isSaving else { return }
-            self.load()
+            self.load(keepingMemory: true)
             NotificationCenter.default.post(name: .snippetsDidReloadExternally, object: nil)
         }
         s.setCancelHandler { close(fd) }
