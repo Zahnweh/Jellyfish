@@ -28,13 +28,14 @@ extension JellyfishTests {
             defer { window.close() }
             let outline = try #require(firstSubview(NSOutlineView.self, in: controller.view))
             outline.selectRowIndexes([1], byExtendingSelection: false)
-            let menu = try #require(outline.menu)
+            let menu = try rightClick(row: 1, in: outline)
             let item = try #require(menu.items.first { $0.title == "Mit Team teilen" })
 
             controller.menuNeedsUpdate(menu)
             menu.update()  // hier schaltet AppKit Einträge automatisch frei
 
             #expect(!item.isEnabled)
+            #expect(menu.items.first { $0.title == "Umbenennen" }?.isEnabled == true)
         }
     }
 }

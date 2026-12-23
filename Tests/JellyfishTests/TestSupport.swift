@@ -91,3 +91,19 @@ func pump(_ seconds: TimeInterval) async throws {
     controller.view.layoutSubtreeIfNeeded()
     return window
 }
+
+/// Löst das Kontextmenü einer Zeile aus wie ein Rechtsklick. Setzt `clickedRow`, nicht die Auswahl.
+@MainActor func rightClick(row: Int, in table: NSTableView) throws -> NSMenu {
+    let rect = table.rect(ofRow: row)
+    let event = try #require(NSEvent.mouseEvent(
+        with: .rightMouseDown, location: table.convert(NSPoint(x: rect.midX, y: rect.midY), to: nil),
+        modifierFlags: [], timestamp: 0, windowNumber: table.window?.windowNumber ?? 0,
+        context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+    return try #require(table.menu(for: event))
+}
+
+/// Wählt einen Menüeintrag, wie AppKit es nach dem Klick tut.
+@MainActor func choose(_ title: String, in menu: NSMenu) throws {
+    let item = try #require(menu.items.first { $0.title == title })
+    NSApplication.shared.sendAction(try #require(item.action), to: item.target, from: item)
+}

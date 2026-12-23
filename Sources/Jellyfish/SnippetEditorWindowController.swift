@@ -120,7 +120,21 @@ private final class FolderCellView: NSTableCellView {
 
 // MARK: - Left column: folder list
 
+/// Zeigt eine Rückfrage. Tests setzen etwas ein, das ohne Fenster antwortet.
+typealias AlertPresenter = (NSAlert, NSWindow, @escaping (NSApplication.ModalResponse) -> Void) -> Void
+let showAlertAsSheet: AlertPresenter = { alert, window, answer in
+    alert.beginSheetModal(for: window, completionHandler: answer)
+}
+
+private extension NSTableView {
+    /// Zeile, auf die sich eine Aktion bezieht: im Kontextmenü die angeklickte, sonst die markierte.
+    func targetRow(for sender: Any?) -> Int {
+        sender is NSMenuItem ? clickedRow : selectedRow
+    }
+}
+
 final class FolderViewController: NSViewController {
+    var presentAlert: AlertPresenter = showAlertAsSheet
     weak var delegate: FolderViewControllerDelegate?
 
     private var outlineView: NSOutlineView!
@@ -313,8 +327,8 @@ final class FolderViewController: NSViewController {
         }
     }
 
-    @objc private func addSubfolder() {
-        guard let item = outlineView.item(atRow: outlineView.selectedRow) as? FolderItem,
+    @objc private func addSubfolder(_ sender: Any?) {
+        guard let item = outlineView.item(atRow: outlineView.targetRow(for: sender)) as? FolderItem,
               let parentId = item.folderId else { return }
         promptName(title: "Neuer Unterordner") { [weak self] name in
             _ = SnippetManager.shared.addFolder(name: name, parentId: parentId)
@@ -341,8 +355,8 @@ final class FolderViewController: NSViewController {
         tf.becomeFirstResponder()
     }
 
-    @objc private func removeFolder() {
-        guard let item = outlineView.item(atRow: outlineView.selectedRow) as? FolderItem,
+    @objc private func removeFolder(_ sender: Any?) {
+        guard let item = outlineView.item(atRow: outlineView.targetRow(for: sender)) as? FolderItem,
               let folderId = item.folderId,
               let folder = SnippetManager.shared.folders.first(where: { $0.id == folderId })
         else { return }
@@ -363,7 +377,7 @@ final class FolderViewController: NSViewController {
             alert.informativeText = "Der Ordner ist leer."
             alert.addButton(withTitle: "Löschen")
             alert.addButton(withTitle: "Abbrechen")
-            alert.beginSheetModal(for: window) { response in
+            presentAlert(alert, window) { response in
                 guard response == .alertFirstButtonReturn else { return }
                 doRemove(moveToRoot: true)
             }
@@ -374,7 +388,7 @@ final class FolderViewController: NSViewController {
             alert.addButton(withTitle: "In »Alle« verschieben")
             alert.addButton(withTitle: "Alle löschen")
             alert.addButton(withTitle: "Abbrechen")
-            alert.beginSheetModal(for: window) { response in
+            presentAlert(alert, window) { response in
                 switch response {
                 case .alertFirstButtonReturn:  doRemove(moveToRoot: true)
                 case .alertSecondButtonReturn: doRemove(moveToRoot: false)
@@ -384,16 +398,16 @@ final class FolderViewController: NSViewController {
         }
     }
 
-    @objc private func toggleShared() {
-        guard let item = outlineView.item(atRow: outlineView.selectedRow) as? FolderItem,
+    @objc private func toggleShared(_ sender: Any?) {
+        guard let item = outlineView.item(atRow: outlineView.targetRow(for: sender)) as? FolderItem,
               let folderId = item.folderId else { return }
         SnippetManager.shared.toggleShared(folderId: folderId)
         reload()
         delegate?.folderSelectionChanged()
     }
 
-    @objc private func renameSelected() {
-        guard let item = outlineView.item(atRow: outlineView.selectedRow) as? FolderItem,
+    @objc private func renameSelected(_ sender: Any?) {
+        guard let item = outlineView.item(atRow: outlineView.targetRow(for: sender)) as? FolderItem,
               let folderId = item.folderId,
               let folder = SnippetManager.shared.folders.first(where: { $0.id == folderId })
         else { return }
@@ -481,7 +495,7 @@ extension FolderViewController: NSOutlineViewDataSource, NSOutlineViewDelegate {
 
 extension FolderViewController: NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let row = outlineView.selectedRow
+        let row = outlineView.clickedRow
         guard let fi = outlineView.item(atRow: row) as? FolderItem,
               let _ = fi.folderId else {
             menu.items.forEach { $0.isEnabled = false }
@@ -508,6 +522,7 @@ protocol FolderViewControllerDelegate: AnyObject {
 // MARK: - Middle column: snippet list
 
 final class SnippetListViewController: NSViewController {
+    var presentAlert: AlertPresenter = showAlertAsSheet
     weak var delegate: SnippetListViewControllerDelegate?
 
     private var tableView: NSTableView!
@@ -673,11 +688,28 @@ final class SnippetListViewController: NSViewController {
         deleteButton?.isEnabled = tableView?.selectedRow ?? -1 >= 0
     }
 
-    @objc private func deleteSelected() {
-        guard let snippet = selectedSnippet else { return }
-        SnippetManager.shared.remove(id: snippet.id)
+    @objc private func deleteSelected(_ sender: Any?) {
+        guard let snippet = filteredSnippets[safe: tableView.targetRow(for: sender)],
+              let window = view.window else { return }
+        let title = [snippet.name, snippet.trigger].first { !$0.isEmpty } ?? "Neuer Textbaustein"
+        let alert = NSAlert()
+        alert.messageText = "Textbaustein \u{201E}\(title)\u{201C} löschen?"
+        alert.informativeText = "Das lässt sich nicht rückgängig machen."
+        alert.addButton(withTitle: "Löschen")
+        alert.addButton(withTitle: "Abbrechen")
+        presentAlert(alert, window) { [weak self] response in
+            guard response == .alertFirstButtonReturn else { return }
+            self?.delete(id: snippet.id)
+        }
+    }
+
+    private func delete(id: UUID) {
+        let selectedId = selectedSnippet?.id
+        SnippetManager.shared.remove(id: id)
         reload()
-        delegate?.snippetDeselected()
+        // Die Zeilen sind verrutscht, deshalb die Auswahl über die ID wiederherstellen.
+        selectSnippet(id: selectedId == id ? nil : selectedId)
+        if selectedId == id { delegate?.snippetDeselected() }
         AppDelegate.shared?.statusBar.rebuild()
     }
 
@@ -708,8 +740,8 @@ final class SnippetListViewController: NSViewController {
         // tableViewSelectionDidChange fires here → delegate?.snippetSelected(snippet)
     }
 
-    @objc private func duplicateSelected() {
-        guard let snippet = selectedSnippet else { return }
+    @objc private func duplicateSelected(_ sender: Any?) {
+        guard let snippet = filteredSnippets[safe: tableView.targetRow(for: sender)] else { return }
         let copy = SnippetManager.shared.duplicate(snippet)
         let idx = filteredSnippets.count
         filteredSnippets.append(copy)
@@ -720,6 +752,11 @@ final class SnippetListViewController: NSViewController {
         AppDelegate.shared?.statusBar.rebuild()
         // tableViewSelectionDidChange fires here → delegate?.snippetSelected(copy)
     }
+}
+
+extension SnippetListViewController: NSMenuItemValidation {
+    /// Rechtsklick neben die Einträge: nichts zum Duplizieren oder Löschen.
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool { tableView.clickedRow >= 0 }
 }
 
 extension SnippetListViewController: NSTableViewDataSource, NSTableViewDelegate {
