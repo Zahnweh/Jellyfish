@@ -1,6 +1,6 @@
 import Foundation
 
-struct Snippet: Codable, Identifiable {
+struct Snippet: Codable, Identifiable, Equatable {
     var id: UUID
     var trigger: String
     var expansion: String       // plain text, always present (used for search and fallback)

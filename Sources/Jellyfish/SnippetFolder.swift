@@ -1,6 +1,6 @@
 import Foundation
 
-struct SnippetFolder: Codable, Identifiable {
+struct SnippetFolder: Codable, Identifiable, Equatable {
     var id: UUID
     var name: String
     var parentId: UUID?

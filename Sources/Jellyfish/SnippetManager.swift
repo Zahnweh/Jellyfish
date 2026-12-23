@@ -50,9 +50,13 @@ class SnippetManager {
 
     // MARK: - Problems
 
-    /// Solange ein Speicherort nicht lesbar ist, wird dort nichts geschrieben.
-    private var personalProblem: StoreProblem?
-    private var teamProblem: StoreProblem?
+    private struct StoreState {
+        /// Stand, der zuletzt gelesen oder geschrieben wurde.
+        var saved = StoreContents()
+        var problem: StoreProblem?
+    }
+    private var personalState = StoreState()
+    private var teamState = StoreState()
     private var unreportedProblems: [StoreProblem] = []
 
     /// Meldet jedes Problem einmal. Beim Setzen werden frühere Meldungen nachgeholt.
@@ -83,10 +87,10 @@ class SnippetManager {
 
     private func backUp() {
         let (personal, team) = splitMemory()
-        if personalProblem == nil, !personal.snippets.isEmpty {
+        if personalState.problem == nil, !personal.snippets.isEmpty {
             personalStore.backUp(to: backupDirectory.appendingPathComponent("personal"))
         }
-        if let teamStore, teamProblem == nil, !team.snippets.isEmpty {
+        if let teamStore, teamState.problem == nil, !team.snippets.isEmpty {
             teamStore.backUp(to: backupDirectory.appendingPathComponent("team"))
         }
     }
@@ -98,34 +102,43 @@ class SnippetManager {
     func load(keepingMemory: Bool = false) {
         let previous = keepingMemory ? splitMemory() : nil
 
-        var personal = read(personalStore, problem: &personalProblem)
+        let personal = read(personalStore, shared: false, state: &personalState)
             ?? previous?.personal
-            ?? StoreContents(snippets: personalProblem == nil ? Self.sampleSnippets() : [])
+            ?? StoreContents(snippets: personalState.problem == nil ? Self.sampleSnippets() : [])
         var team = StoreContents()
         if let teamStore {
-            team = read(teamStore, problem: &teamProblem) ?? previous?.team ?? StoreContents()
+            team = read(teamStore, shared: true, state: &teamState) ?? previous?.team ?? StoreContents()
         } else {
-            teamProblem = nil
+            teamState = StoreState()
         }
 
-        for i in personal.folders.indices { personal.folders[i].isShared = false }
-        for i in team.folders.indices { team.folders[i].isShared = true }
-        snippets = personal.snippets + team.snippets
-        folders = personal.folders + team.folders
+        setMemory(personal: personal, team: team)
     }
 
-    /// `nil`, wenn es noch nichts zu lesen gibt oder das Lesen scheitert (dann ist `problem` gesetzt).
-    private func read(_ store: SnippetStore, problem: inout StoreProblem?) -> StoreContents? {
+    /// Nach einem abgebrochenen Umzug kann ein Eintrag an beiden Orten liegen. Dann zählt der im Team.
+    private func setMemory(personal: StoreContents, team: StoreContents) {
+        let duplicates = personal.entries(knownIn: team)
+        let snippetIds = Set(duplicates.snippets.map(\.id)), folderIds = Set(duplicates.folders.map(\.id))
+        snippets = personal.snippets.filter { !snippetIds.contains($0.id) } + team.snippets
+        folders = personal.folders.filter { !folderIds.contains($0.id) } + team.folders
+    }
+
+    /// `nil`, wenn es noch nichts zu lesen gibt oder das Lesen scheitert (dann ist `state.problem` gesetzt).
+    private func read(_ store: SnippetStore, shared: Bool, state: inout StoreState) -> StoreContents? {
         do {
-            let contents = try store.read()
-            problem = nil
+            let contents = try store.read()?.markingFolders(shared: shared)
+            state = StoreState(saved: contents ?? StoreContents())
             return contents
         } catch {
-            let new = error as? StoreProblem ?? .unreadable(store.snippetsURL)
-            if new != problem { report(new) }
-            problem = new
+            note(error as? StoreProblem ?? .unreadable(store.snippetsURL), in: &state)
             return nil
         }
+    }
+
+    /// Merkt sich das Problem und meldet es, wenn es neu ist.
+    private func note(_ problem: StoreProblem, in state: inout StoreState) {
+        if problem != state.problem { report(problem) }
+        state.problem = problem
     }
 
     private static func sampleSnippets() -> [Snippet] {
@@ -143,24 +156,41 @@ class SnippetManager {
 
     // MARK: - Save
 
-    func save() {
+    /// Wechselt ein Eintrag den Speicherort, wird er erst am Ziel geschrieben und dann an
+    /// der Quelle entfernt. Scheitert das Ziel, bleibt er an der Quelle stehen.
+    /// - Returns: `false`, wenn nicht alles gespeichert werden konnte.
+    @discardableResult
+    func save() -> Bool {
         isSaving = true
-
-        let (personal, team) = splitMemory()
-        if personalProblem == nil { write(personal, to: personalStore) }
-        if let teamStore, teamProblem == nil { write(team, to: teamStore) }
-
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.isSaving = false
         }
+
+        let (personal, team) = splitMemory()
+        let leavingTeam = personal.entries(knownIn: teamState.saved).markingFolders(shared: true)
+        let leavingPersonal = team.entries(knownIn: personalState.saved).markingFolders(shared: false)
+
+        var teamSaved = true
+        if let teamStore { teamSaved = write(team + leavingTeam, to: teamStore, state: &teamState) }
+        let personalSaved = write(teamSaved ? personal : personal + leavingPersonal,
+                                  to: personalStore, state: &personalState)
+        if let teamStore, personalSaved, !leavingTeam.isEmpty {
+            teamSaved = write(team, to: teamStore, state: &teamState)
+        }
+        return teamSaved && personalSaved
     }
 
-    private func write(_ contents: StoreContents, to store: SnippetStore) {
-        if let data = try? JSONEncoder().encode(contents.snippets) {
-            try? data.write(to: store.snippetsURL)
-        }
-        if let data = try? JSONEncoder().encode(contents.folders) {
-            try? data.write(to: store.foldersURL)
+    private func write(_ contents: StoreContents, to store: SnippetStore, state: inout StoreState) -> Bool {
+        if contents == state.saved { return true }
+        if let problem = state.problem, problem.blocksWriting { return false }
+        do {
+            try store.write(contents)
+            state = StoreState(saved: contents)
+            return true
+        } catch {
+            note(error as? StoreProblem ?? .notWritable(store.snippetsURL, reason: error.localizedDescription),
+                 in: &state)
+            return false
         }
     }
 
@@ -177,7 +207,7 @@ class SnippetManager {
         }
 
         load()
-        if personalProblem == nil, !FileManager.default.fileExists(atPath: personalStore.snippetsURL.path) {
+        if personalState.problem == nil, !FileManager.default.fileExists(atPath: personalStore.snippetsURL.path) {
             snippets = currentSnippets
             folders = currentFolders
             save()
@@ -208,6 +238,8 @@ class SnippetManager {
         // persönlichen Datei nehmen und nirgends wieder ablegen.
         guard teamFolderURL != nil else { return }
         guard let idx = folders.firstIndex(where: { $0.id == folderId }) else { return }
+        let foldersBefore = folders
+        let knownProblem = teamState.problem ?? personalState.problem
         let nowShared = !folders[idx].isShared
         folders[idx].isShared = nowShared
         let descendants = descendantFolderIds(of: folderId)
@@ -216,7 +248,12 @@ class SnippetManager {
                 folders[didx].isShared = nowShared
             }
         }
-        save()
+        if !save() {
+            folders = foldersBefore
+            save()
+            // Ein schon gemeldetes Problem erneut zeigen, sonst wirkt der Klick folgenlos.
+            if let knownProblem { report(knownProblem) }
+        }
     }
 
     // MARK: - File watching

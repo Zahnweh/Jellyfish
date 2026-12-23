@@ -1,20 +1,46 @@
 import Foundation
 
 /// Inhalt eines Speicherorts (persönlich oder Team).
-struct StoreContents {
+struct StoreContents: Equatable {
     var snippets: [Snippet] = []
     var folders: [SnippetFolder] = []
+
+    var isEmpty: Bool { snippets.isEmpty && folders.isEmpty }
+
+    func markingFolders(shared: Bool) -> StoreContents {
+        var copy = self
+        for i in copy.folders.indices { copy.folders[i].isShared = shared }
+        return copy
+    }
+
+    /// Die Einträge, die es (mit gleicher ID) auch in `other` gibt.
+    func entries(knownIn other: StoreContents) -> StoreContents {
+        let snippetIds = Set(other.snippets.map(\.id)), folderIds = Set(other.folders.map(\.id))
+        return StoreContents(snippets: snippets.filter { snippetIds.contains($0.id) },
+                             folders: folders.filter { folderIds.contains($0.id) })
+    }
+
+    static func + (a: StoreContents, b: StoreContents) -> StoreContents {
+        StoreContents(snippets: a.snippets + b.snippets, folders: a.folders + b.folders)
+    }
 }
 
-/// Probleme beim Lesen, die der Nutzer erfahren muss.
+/// Probleme beim Lesen und Schreiben, die der Nutzer erfahren muss.
 enum StoreProblem: LocalizedError, Hashable {
     case folderMissing(URL)
     case unreadable(URL)
+    case notWritable(URL, reason: String)
+
+    /// Wer nicht weiß, was am Speicherort liegt, darf dort nicht schreiben.
+    var blocksWriting: Bool {
+        if case .notWritable = self { return false }
+        return true
+    }
 
     /// Datei oder Ordner, um die es geht.
     var url: URL {
         switch self {
-        case .folderMissing(let url), .unreadable(let url): return url
+        case .folderMissing(let url), .unreadable(let url), .notWritable(let url, _): return url
         }
     }
 
@@ -22,6 +48,7 @@ enum StoreProblem: LocalizedError, Hashable {
         switch self {
         case .folderMissing: return "Ordner mit Textbausteinen nicht erreichbar"
         case .unreadable:    return "Textbausteine konnten nicht gelesen werden"
+        case .notWritable:   return "Textbausteine konnten nicht gespeichert werden"
         }
     }
 
@@ -33,11 +60,14 @@ enum StoreProblem: LocalizedError, Hashable {
         case .unreadable(let url):
             return "Die Datei „\(url.path)“ ist beschädigt oder noch nicht vollständig geladen.\n\n"
                 + "Jellyfish überschreibt sie nicht und speichert dort nichts, bis sie wieder lesbar ist."
+        case .notWritable(let url, let reason):
+            return "Die letzte Änderung steht noch nicht in „\(url.path)“.\n\n\(reason)\n\n"
+                + "Jellyfish versucht es bei der nächsten Änderung erneut."
         }
     }
 }
 
-/// Liest die beiden JSON-Dateien eines Speicherorts.
+/// Liest und schreibt die beiden JSON-Dateien eines Speicherorts.
 struct SnippetStore {
     let directory: URL
 
@@ -70,6 +100,20 @@ struct SnippetStore {
         } catch {
             NSLog("[Speicher] %@ nicht lesbar: %@", url.path, String(describing: error))
             throw StoreProblem.unreadable(url)
+        }
+    }
+
+    func write(_ contents: StoreContents) throws {
+        try write(contents.snippets, to: snippetsURL)
+        try write(contents.folders, to: foldersURL)
+    }
+
+    private func write<T: Encodable>(_ value: T, to url: URL) throws {
+        do {
+            try JSONEncoder().encode(value).write(to: url)
+        } catch {
+            NSLog("[Speicher] %@ nicht schreibbar: %@", url.path, String(describing: error))
+            throw StoreProblem.notWritable(url, reason: error.localizedDescription)
         }
     }
 
