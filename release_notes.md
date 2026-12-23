@@ -1,3 +1,9 @@
+## Jellyfish 2.5.6
+
+### Bugfixes
+- **Tippen im Team**: Speichert jemand anderes, während du schreibst, bleibt der Cursor jetzt an seiner Stelle. In 2.5.5 sprang er an den Textanfang
+- **Auswahl mit Uhrzeit**: Beginnt die erste Option mit der aktuellen Uhrzeit, wird sie nicht mehr abgeschnitten (aus „09:55 Uhr“ wurde „55 Uhr“). Betroffene Auswahlen bitte einmal öffnen und mit „Übernehmen“ speichern
+
 ## Jellyfish 2.5.5
 
 **Wichtig für Teams:** Bitte auf allen Rechnern aktualisieren. Ältere Versionen können Änderungen anderer weiterhin überschreiben.
