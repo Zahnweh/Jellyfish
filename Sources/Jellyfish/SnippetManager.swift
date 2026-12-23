@@ -327,7 +327,7 @@ class SnippetManager {
         announceExternalChange()
     }
 
-    /// Die Oberfläche lädt daraufhin neu und schließt den offenen Baustein, deshalb nicht mitten im Tippen.
+    /// Die Oberfläche lädt daraufhin neu, deshalb nicht mitten im Tippen.
     private func announceExternalChange() {
         guard externalChangePending else { return }
         let quietTime = Date().timeIntervalSince(lastSave)

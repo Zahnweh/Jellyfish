@@ -552,6 +552,8 @@ final class SnippetListViewController: NSViewController {
     private var countLabel: NSTextField!
     private var emptyLabel: NSTextField!
     private var filteredSnippets: [Snippet] = []
+    /// Beim Neuladen verliert die Tabelle kurz ihre Auswahl. Das soll den Editor nicht zurücksetzen.
+    private var isReloading = false
     var currentFolderId: UUID? = nil  // nil = "Alle"
 
     var selectedSnippet: Snippet? {
@@ -658,8 +660,11 @@ final class SnippetListViewController: NSViewController {
         } else {
             filteredSnippets = all
         }
+        isReloading = true
         tableView?.reloadData()
         if let selectedId { selectSnippet(id: selectedId) }
+        isReloading = false
+        if selectedId != nil { reportSelection() }
         updateHeader()
     }
 
@@ -793,8 +798,11 @@ extension SnippetListViewController: NSTableViewDataSource, NSTableViewDelegate 
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? { SoftRowView() }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
-        let row = tableView.selectedRow
-        if let snippet = filteredSnippets[safe: row] {
+        if !isReloading { reportSelection() }
+    }
+
+    private func reportSelection() {
+        if let snippet = selectedSnippet {
             delegate?.snippetSelected(snippet)
         } else {
             delegate?.snippetDeselected()
