@@ -1,3 +1,15 @@
+## Jellyfish 2.5.7
+
+### Geändert
+- **Kürzel lösen nur noch am Wortanfang aus**: Mit dem Kürzel `sg` bleibt „losgehen“ jetzt „losgehen“. Nach Leerzeichen und Satzzeichen funktionieren Kürzel wie gewohnt. Direkt an ein Wort gehängt (`Dankemfg#`) lösen sie nicht mehr aus
+- **Beim Login starten**: Jellyfish fragt beim ersten Start, statt sich ungefragt einzutragen
+
+### Bugfixes
+- **Autostart** bleibt ausgeschaltet, wenn du ihn in den Einstellungen ausschaltest. Bisher war er nach dem nächsten Start wieder an. Hast du ihn schon ausgeschaltet, fragt Jellyfish nach dem Update einmal nach
+- **Falsch ausgelöste Kürzel**: „das g“ löst `sg` nicht mehr aus. Auch nach einem Mausklick oder Tasten wie Pos1 und Ende beginnt ein neues Kürzel
+- **Kopierte Bilder und Dateien** sind nach dem Einfügen eines Bausteins weiterhin in der Zwischenablage
+- **Einfrieren behoben**: Stand in der Zwischenablage selbst der Text `{ZWISCHENABLAGE}`, blieb Jellyfish bei formatierten Bausteinen mit diesem Platzhalter hängen
+
 ## Jellyfish 2.5.6
 
 ### Bugfixes

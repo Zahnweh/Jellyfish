@@ -4,7 +4,8 @@ import Carbon
 class KeyboardMonitor {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var buffer: String = ""
+    private var clickMonitor: Any?
+    private(set) var buffer: String = ""
     private let maxBuffer = 64
 
     var isActive: Bool { eventTap != nil }
@@ -30,6 +31,8 @@ class KeyboardMonitor {
         if let src = runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes)
         }
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
         eventTap = nil
         runLoopSource = nil
     }
@@ -75,6 +78,12 @@ class KeyboardMonitor {
         runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        // Ein Klick kann den Cursor versetzen.
+        if clickMonitor == nil {
+            clickMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            ) { [weak self] _ in self?.buffer = "" }
+        }
         NSLog("[HotKey] Event Tap aktiv")
     }
 
@@ -128,32 +137,7 @@ class KeyboardMonitor {
             return Unmanaged.passRetained(event)
         }
 
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-        let flags = event.flags
-
-        // Modifier-Kombinationen ignorieren
-        if flags.contains(.maskCommand) || flags.contains(.maskControl) {
-            buffer = ""
-            return Unmanaged.passRetained(event)
-        }
-
-        // Nicht-druckbare Tasten
-        switch keyCode {
-        case 51: // Backspace: letztes Zeichen aus Buffer entfernen
-            if !buffer.isEmpty { buffer.removeLast() }
-            return Unmanaged.passRetained(event)
-        case 36, 48, 53, 123, 124, 125, 126: // Return, Tab, Escape, Pfeile
-            buffer = ""
-            return Unmanaged.passRetained(event)
-        default:
-            break
-        }
-
-        if let ch = unicodeChar(from: event) {
-            buffer.append(ch)
-            if buffer.count > maxBuffer {
-                buffer = String(buffer.suffix(maxBuffer))
-            }
+        if track(event) {
             if let match = SnippetManager.shared.match(buffer: buffer) {
                 buffer = ""
                 let trigger = match.trigger
@@ -216,6 +200,42 @@ class KeyboardMonitor {
         return Unmanaged.passRetained(event)
     }
 
+    /// Führt den Puffer der zuletzt getippten Zeichen nach.
+    /// - Returns: `true`, wenn ein Zeichen dazukam und ein Kürzel fertig sein kann.
+    func track(_ event: CGEvent) -> Bool {
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        let flags = event.flags
+
+        // Modifier-Kombinationen ignorieren
+        if flags.contains(.maskCommand) || flags.contains(.maskControl) {
+            buffer = ""
+            return false
+        }
+
+        // Nicht-druckbare Tasten
+        switch keyCode {
+        case 51: // Backspace: letztes Zeichen aus Buffer entfernen, mit Wahltaste das ganze Wort
+            if flags.contains(.maskAlternate) { buffer = "" } else { _ = buffer.popLast() }
+            return false
+        case 36, 48, 53, 123, 124, 125, 126: // Return, Tab, Escape, Pfeile
+            buffer = ""
+            return false
+        default:
+            break
+        }
+
+        // Leerzeichen, Pos1, Bild auf usw.: Was davor steht, gehört nicht mehr zum Kürzel.
+        guard let ch = unicodeChar(from: event) else {
+            buffer = ""
+            return false
+        }
+        buffer.append(ch)
+        if buffer.count > maxBuffer {
+            buffer = String(buffer.suffix(maxBuffer))
+        }
+        return true
+    }
+
     private func replace(trigger: String, with expansion: String) {
         deleteTrigger(trigger)
         paste(expansion)
@@ -270,9 +290,7 @@ class KeyboardMonitor {
         let pb = NSPasteboard.general
         let htmlUTI  = NSPasteboard.PasteboardType("public.html")
         let htmlMIME = NSPasteboard.PasteboardType("text/html")
-        let prevString = pb.string(forType: .string)
-        let prevRTF    = pb.data(forType: .rtf)
-        let prevHTML   = pb.data(forType: htmlUTI)
+        let previous = PasteboardSnapshot(of: pb)
 
         pb.clearContents()
         if let rtf  = rtfData  { pb.setData(rtf,  forType: .rtf) }
@@ -286,48 +304,14 @@ class KeyboardMonitor {
             self.postKey(keyCode: 9, keyDown: true, flags: .maskCommand)
             self.postKey(keyCode: 9, keyDown: false, flags: .maskCommand)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                pb.clearContents()
-                if let prev = prevRTF    { pb.setData(prev, forType: .rtf) }
-                if let prev = prevHTML   { pb.setData(prev, forType: htmlUTI) }
-                if let prev = prevString { pb.setString(prev, forType: .string) }
-            }
-        }
-    }
-
-    private func paste(rtf: Data, plainFallback: String) {
-        let pb = NSPasteboard.general
-        let previousString = pb.string(forType: .string)
-        let previousRTF = pb.data(forType: .rtf)
-        let htmlType = NSPasteboard.PasteboardType("public.html")
-        let previousHTML = pb.data(forType: htmlType)
-
-        pb.clearContents()
-        pb.setData(rtf, forType: .rtf)
-        pb.setString(plainFallback, forType: .string)
-
-        // HTML für Browser und Web-Editoren (z.B. WordPress)
-        if let attrStr = NSAttributedString(rtf: rtf, documentAttributes: nil),
-           let htmlData = simpleHTML(from: attrStr) {
-            pb.setData(htmlData, forType: htmlType)
-            pb.setData(htmlData, forType: NSPasteboard.PasteboardType("text/html"))
-        }
-
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
-            self.postKey(keyCode: 9, keyDown: true, flags: .maskCommand)
-            self.postKey(keyCode: 9, keyDown: false, flags: .maskCommand)
-
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                pb.clearContents()
-                if let prev = previousRTF { pb.setData(prev, forType: .rtf) }
-                if let prev = previousHTML { pb.setData(prev, forType: htmlType) }
-                if let prev = previousString { pb.setString(prev, forType: .string) }
+                previous.restore(to: pb)
             }
         }
     }
 
     private func paste(_ text: String) {
         let pb = NSPasteboard.general
-        let previous = pb.string(forType: .string)
+        let previous = PasteboardSnapshot(of: pb)
         pb.clearContents()
         pb.setString(text, forType: .string)
 
@@ -336,8 +320,7 @@ class KeyboardMonitor {
             self.postKey(keyCode: 9, keyDown: false, flags: .maskCommand)
 
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                pb.clearContents()
-                if let prev = previous { pb.setString(prev, forType: .string) }
+                previous.restore(to: pb)
             }
         }
     }
@@ -345,14 +328,18 @@ class KeyboardMonitor {
     // MARK: - RTF static placeholder resolution
 
     private func replaceAll(_ placeholder: String, with value: String, in attrStr: NSMutableAttributedString) {
+        var start = 0
         while true {
-            let found = (attrStr.string as NSString).range(of: placeholder)
+            let rest = NSRange(location: start, length: attrStr.length - start)
+            let found = (attrStr.string as NSString).range(of: placeholder, range: rest)
             guard found.location != NSNotFound else { break }
             attrStr.replaceCharacters(in: found, with: value)
+            // Hinter dem Eingesetzten weitersuchen: Es kann den Platzhalter selbst enthalten.
+            start = found.location + (value as NSString).length
         }
     }
 
-    private func resolveStaticPlaceholders(in attrStr: NSMutableAttributedString, clipboardText: String) {
+    func resolveStaticPlaceholders(in attrStr: NSMutableAttributedString, clipboardText: String) {
         replaceAll("{ZWISCHENABLAGE}", with: clipboardText, in: attrStr)
         let now = Date()
         for ph in DatePlaceholder.allCases {
@@ -470,15 +457,14 @@ class KeyboardMonitor {
         alert.addButton(withTitle: "Jetzt neu starten")
         alert.runModal()
 
-        let quoted = "'" + Bundle.main.bundleURL.path
-            .replacingOccurrences(of: "'", with: "'\\''") + "'"
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 0.5 && open \(quoted)"]
-        task.standardOutput = FileHandle.nullDevice
-        task.standardError = FileHandle.nullDevice
-        try? task.run()
-        NSApp.terminate(nil)
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.createsNewApplicationInstance = true
+        NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: configuration) { _, error in
+            DispatchQueue.main.async {
+                if let error { NSLog("[HotKey] Neustart fehlgeschlagen: %@", error.localizedDescription) }
+                NSApp.terminate(nil)
+            }
+        }
     }
 }
 

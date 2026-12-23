@@ -457,6 +457,8 @@ class SnippetManager {
     func match(buffer: String) -> (trigger: String, expansion: String, rtf: Data?)? {
         let sorted = snippets.sorted { $0.trigger.count > $1.trigger.count }
         for snippet in sorted where !snippet.trigger.isEmpty && buffer.hasSuffix(snippet.trigger) {
+            // Nur am Wortanfang, sonst löst „sg“ in „losgehen“ aus.
+            if let before = buffer.dropLast(snippet.trigger.count).last, before.isLetter || before.isNumber { continue }
             let expanded = DateArithmetic.resolve(in: DatePlaceholder.resolve(in: snippet.expansion))
             return (snippet.trigger, expanded, snippet.expansionRTF)
         }
