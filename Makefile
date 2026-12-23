@@ -1,6 +1,6 @@
 APP_NAME     := Jellyfish
-APP_VERSION  := 2.5.7
-BUILD_NUMBER := 21
+APP_VERSION  := 2.5.8
+BUILD_NUMBER := 22
 BUNDLE_ID    := de.extragroup.jellyfish
 # Ohne diese Angabe trägt Swift ab Xcode 27 macOS 13 als SDK ein.
 SDK_VERSION  := $(shell xcrun --sdk macosx --show-sdk-version)

@@ -1,3 +1,11 @@
+## Jellyfish 2.5.8
+
+### Bugfixes
+- **Bedingte Texte ohne Namen der Option**: Hat die gewählte Option einen bedingten Text, wird nur dieser eingefügt. Bisher stand der Name der Option zusätzlich im Text. Optionen ohne bedingten Text werden weiter selbst eingefügt
+- **Keine leeren Zeilen mehr**, wo nur die Auswahl oder ein nicht gewählter Text derselben Auswahl stand
+
+**Bitte prüfen:** Soll der Name der Option weiterhin erscheinen, schreibe ihn in den bedingten Text. Das betrifft zum Beispiel Anreden, bei denen „Herr“ oder „Frau“ einen eigenen bedingten Text hat.
+
 ## Jellyfish 2.5.7
 
 ### Geändert
