@@ -236,7 +236,8 @@ extension JellyfishTests {
             let content = try #require(panel.contentView)
             let preview = try #require(firstSubview(NSTextView.self, in: content))
             #expect(!preview.string.contains("{"))
-            #expect(preview.string.hasPrefix("Herr Muster, geehrter "))
+            // "Herr" hat einen bedingten Text, also steht nur dieser da.
+            #expect(preview.string.hasPrefix(" Muster, geehrter "))
         }
     }
 }

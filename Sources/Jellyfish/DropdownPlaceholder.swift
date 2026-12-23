@@ -64,6 +64,12 @@ struct DropdownPlaceholder {
         text.contains(openTag)
     }
 
+    /// Hat die gewählte Option einen eigenen bedingten Text, steht nur dieser im Ergebnis.
+    static func isReplaced(_ selection: String, of options: [String], groupId: Int?, by bound: [Int: Set<Int>]) -> Bool {
+        guard let groupId, let index = options.firstIndex(of: selection) else { return false }
+        return bound[groupId]?.contains(index) == true
+    }
+
     /// Replaces each `{AUSWAHL:…}` with the corresponding element from `selections`.
     static func resolve(text: String, selections: [String]) -> String {
         let result = NSMutableAttributedString(string: text)
@@ -74,12 +80,17 @@ struct DropdownPlaceholder {
     /// Ersetzt Stelle für Stelle: Dieselbe Auswahl kann mehrfach vorkommen und
     /// jeweils anders beantwortet sein.
     static func resolve(in text: NSMutableAttributedString, selections: [String], linksURLs: Bool = true) {
+        let bound = OptionalPlaceholder.boundOptions(in: text.string)
         var position = 0
         for (i, placeholder) in parse(in: text.string).enumerated() {
             let found = (text.string as NSString).range(
                 of: placeholder.rawValue, options: .literal, range: NSRange(location: position, length: text.length - position))
             guard found.location != NSNotFound else { continue }
             let selection = selections[safe: i] ?? placeholder.options.first ?? ""
+            if isReplaced(selection, of: placeholder.options, groupId: placeholder.groupId, by: bound) {
+                position = text.deleteLeavingNoEmptyLine(in: found)
+                continue
+            }
             guard linksURLs, let url = URL(string: selection), url.scheme == "https" || url.scheme == "http" else {
                 text.replaceCharacters(in: found, with: selection)
                 position = found.location + (selection as NSString).length
@@ -99,5 +110,24 @@ struct DropdownPlaceholder {
             ], range: range)
             position = NSMaxRange(range)
         }
+    }
+}
+
+extension NSMutableAttributedString {
+    /// Löscht den Bereich. Stand er allein in seinen Zeilen, verschwindet auch der Zeilenumbruch.
+    /// - Returns: Position hinter der Lücke.
+    func deleteLeavingNoEmptyLine(in range: NSRange) -> Int {
+        let ns = string as NSString
+        var start = 0, end = 0, contentsEnd = 0
+        ns.getLineStart(&start, end: &end, contentsEnd: &contentsEnd, for: range)
+        var gap = range
+        if start == range.location, contentsEnd == NSMaxRange(range) {
+            if end == contentsEnd, start > 0 {  // letzte Zeile: den Umbruch davor nehmen
+                ns.getLineStart(nil, end: nil, contentsEnd: &start, for: NSRange(location: start - 1, length: 0))
+            }
+            gap = NSRange(location: start, length: end - start)
+        }
+        deleteCharacters(in: gap)
+        return gap.location
     }
 }
