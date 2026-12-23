@@ -361,7 +361,11 @@ final class FolderViewController: NSViewController {
               let folder = SnippetManager.shared.folders.first(where: { $0.id == folderId })
         else { return }
 
-        let affected = SnippetManager.shared.snippets.filter { $0.folderId == folderId }
+        // removeFolder nimmt alle Unterordner mit, also zählen sie hier auch.
+        let subfolders = SnippetManager.shared.descendantFolderIds(of: folderId)
+        let direct = SnippetManager.shared.snippets.filter { $0.folderId == folderId }.count
+        let nested = SnippetManager.shared.snippets.filter { $0.folderId.map(subfolders.contains) ?? false }.count
+        let contents = Self.describeContents(direct: direct, nested: nested, subfolders: subfolders.count)
         guard let window = view.window else { return }
 
         func doRemove(moveToRoot: Bool) {
@@ -371,10 +375,10 @@ final class FolderViewController: NSViewController {
             self.delegate?.folderSelectionChanged()
         }
 
-        if affected.isEmpty {
+        if direct + nested == 0 {
             let alert = NSAlert()
             alert.messageText = "Ordner \u{201E}\(folder.name)\u{201C} löschen?"
-            alert.informativeText = "Der Ordner ist leer."
+            alert.informativeText = contents
             alert.addButton(withTitle: "Löschen")
             alert.addButton(withTitle: "Abbrechen")
             presentAlert(alert, window) { response in
@@ -384,7 +388,7 @@ final class FolderViewController: NSViewController {
         } else {
             let alert = NSAlert()
             alert.messageText = "Ordner \u{201E}\(folder.name)\u{201C} löschen?"
-            alert.informativeText = "\(affected.count) Textbaustein(e) sind in diesem Ordner."
+            alert.informativeText = contents
             alert.addButton(withTitle: "In »Alle« verschieben")
             alert.addButton(withTitle: "Alle löschen")
             alert.addButton(withTitle: "Abbrechen")
@@ -396,6 +400,23 @@ final class FolderViewController: NSViewController {
                 }
             }
         }
+    }
+
+    private static func describeContents(direct: Int, nested: Int, subfolders: Int) -> String {
+        let total = direct + nested
+        let snippetText = total == 1 ? "1 Textbaustein" : "\(total) Textbausteine"
+        guard subfolders > 0 else {
+            if total == 0 { return "Der Ordner ist leer." }
+            return "\(snippetText) \(total == 1 ? "ist" : "sind") in diesem Ordner."
+        }
+        guard total > 0 else {
+            return "Der Ordner enthält keine Textbausteine. "
+                + "\(subfolders) Unterordner \(subfolders == 1 ? "wird" : "werden") mitgelöscht."
+        }
+        let place = "in \(subfolders) \(subfolders == 1 ? "Unterordner" : "Unterordnern")"
+        let distribution = direct == 0 ? " \(place)" : ", davon \(nested) \(place)"
+        return snippetText + distribution + ". "
+            + (subfolders == 1 ? "Der Unterordner wird" : "Die Unterordner werden") + " in jedem Fall mitgelöscht."
     }
 
     @objc private func toggleShared(_ sender: Any?) {
