@@ -247,12 +247,17 @@ final class SnippetEditorViewController: NSViewController {
     }
 
     func show(_ snippet: Snippet) {
+        // Nur neu geladen, nichts geändert: Cursor und offene Eingaben bleiben, wie sie sind.
+        guard snippet != currentSnippet else { return }
+        // Jemand anderes hat den offenen Baustein geändert: an derselben Stelle weiterschreiben.
+        let cursor = snippet.id == currentSnippet?.id ? textView.selectedRange().location : 0
         // Offene Eingaben gehören noch zum bisherigen Baustein.
         closeEditor()
         currentSnippet = snippet
         form.isHidden = false
         emptyView.isHidden = true
         populate(snippet)
+        textView.setSelectedRange(NSRange(location: min(cursor, textView.textStorage?.length ?? 0), length: 0))
     }
 
     private func closeEditor() {
