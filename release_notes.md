@@ -1,3 +1,19 @@
+## Jellyfish 2.5.5
+
+**Wichtig für Teams:** Bitte auf allen Rechnern aktualisieren. Ältere Versionen können Änderungen anderer weiterhin überschreiben.
+
+### Bugfixes
+- **Gleichzeitiges Arbeiten im Team**: Änderungen anderer werden vor jedem Speichern Baustein für Baustein übernommen, statt überschrieben zu werden. Ändern zwei Personen denselben Baustein, gilt der zuletzt gespeicherte Stand
+- **Beschädigte oder nicht erreichbare Dateien**: Jellyfish überschreibt sie nicht mehr, sondern zeigt eine Meldung mit dem Pfad
+- **Fehler beim Speichern** werden jetzt angezeigt. Scheitert das Teilen eines Ordners, bleiben die Bausteine an ihrem bisherigen Ort
+- **„Mit Team teilen“ ohne Team-Ordner** ließ Ordner und Bausteine verschwinden. Der Menüpunkt ist dann jetzt gesperrt
+- **Rechtsklick** wirkt auf den angeklickten Eintrag, nicht mehr auf den markierten
+- **Ordner löschen**: Die Rückfrage zählt jetzt auch die Bausteine in Unterordnern mit
+
+### Verbesserungen
+- Vor dem Löschen eines Textbausteins kommt eine Rückfrage
+- Bei jedem Start entsteht eine lokale Sicherungskopie der Textbausteine unter `~/Library/Application Support/Jellyfish/Backup`
+
 ## Jellyfish 2.5.4
 
 ### Bugfixes
