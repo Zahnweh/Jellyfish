@@ -4,7 +4,8 @@ import Carbon
 class KeyboardMonitor {
     private var eventTap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private var buffer: String = ""
+    private var clickMonitor: Any?
+    private(set) var buffer: String = ""
     private let maxBuffer = 64
 
     var isActive: Bool { eventTap != nil }
@@ -30,6 +31,8 @@ class KeyboardMonitor {
         if let src = runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), src, .commonModes)
         }
+        if let clickMonitor { NSEvent.removeMonitor(clickMonitor) }
+        clickMonitor = nil
         eventTap = nil
         runLoopSource = nil
     }
@@ -75,6 +78,12 @@ class KeyboardMonitor {
         runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
+        // Ein Klick kann den Cursor versetzen.
+        if clickMonitor == nil {
+            clickMonitor = NSEvent.addGlobalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown]
+            ) { [weak self] _ in self?.buffer = "" }
+        }
         NSLog("[HotKey] Event Tap aktiv")
     }
 
@@ -128,32 +137,7 @@ class KeyboardMonitor {
             return Unmanaged.passRetained(event)
         }
 
-        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
-        let flags = event.flags
-
-        // Modifier-Kombinationen ignorieren
-        if flags.contains(.maskCommand) || flags.contains(.maskControl) {
-            buffer = ""
-            return Unmanaged.passRetained(event)
-        }
-
-        // Nicht-druckbare Tasten
-        switch keyCode {
-        case 51: // Backspace: letztes Zeichen aus Buffer entfernen
-            if !buffer.isEmpty { buffer.removeLast() }
-            return Unmanaged.passRetained(event)
-        case 36, 48, 53, 123, 124, 125, 126: // Return, Tab, Escape, Pfeile
-            buffer = ""
-            return Unmanaged.passRetained(event)
-        default:
-            break
-        }
-
-        if let ch = unicodeChar(from: event) {
-            buffer.append(ch)
-            if buffer.count > maxBuffer {
-                buffer = String(buffer.suffix(maxBuffer))
-            }
+        if track(event) {
             if let match = SnippetManager.shared.match(buffer: buffer) {
                 buffer = ""
                 let trigger = match.trigger
@@ -214,6 +198,42 @@ class KeyboardMonitor {
         }
 
         return Unmanaged.passRetained(event)
+    }
+
+    /// Führt den Puffer der zuletzt getippten Zeichen nach.
+    /// - Returns: `true`, wenn ein Zeichen dazukam und ein Kürzel fertig sein kann.
+    func track(_ event: CGEvent) -> Bool {
+        let keyCode = event.getIntegerValueField(.keyboardEventKeycode)
+        let flags = event.flags
+
+        // Modifier-Kombinationen ignorieren
+        if flags.contains(.maskCommand) || flags.contains(.maskControl) {
+            buffer = ""
+            return false
+        }
+
+        // Nicht-druckbare Tasten
+        switch keyCode {
+        case 51: // Backspace: letztes Zeichen aus Buffer entfernen, mit Wahltaste das ganze Wort
+            if flags.contains(.maskAlternate) { buffer = "" } else { _ = buffer.popLast() }
+            return false
+        case 36, 48, 53, 123, 124, 125, 126: // Return, Tab, Escape, Pfeile
+            buffer = ""
+            return false
+        default:
+            break
+        }
+
+        // Leerzeichen, Pos1, Bild auf usw.: Was davor steht, gehört nicht mehr zum Kürzel.
+        guard let ch = unicodeChar(from: event) else {
+            buffer = ""
+            return false
+        }
+        buffer.append(ch)
+        if buffer.count > maxBuffer {
+            buffer = String(buffer.suffix(maxBuffer))
+        }
+        return true
     }
 
     private func replace(trigger: String, with expansion: String) {
