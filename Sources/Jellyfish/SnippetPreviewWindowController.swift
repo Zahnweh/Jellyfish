@@ -328,6 +328,7 @@ final class SnippetPreviewWindowController: NSObject, NSWindowDelegate {
         }
 
         let ns = template as NSString
+        let bound = OptionalPlaceholder.boundOptions(in: template)
         let result = NSMutableAttributedString()
         var position = 0, dropdown = 0, block = 0
         var current = base            // innerhalb eines Blocks dessen Farbe
@@ -340,6 +341,15 @@ final class SnippetPreviewWindowController: NSObject, NSWindowDelegate {
             switch token.placeholder {
             case .dropdown(let options, let group):
                 let chosen = popups[safe: dropdown]?.selectedTitle ?? options.first ?? ""
+                if DropdownPlaceholder.isReplaced(chosen, of: options, groupId: group, by: bound) {
+                    dropdown += 1
+                    // Wie beim Einfügen: keine leere Zeile, wo nur die Auswahl stand.
+                    if result.length == 0 || result.string.hasSuffix("\n"), position < ns.length,
+                       ns.substring(from: position).first?.isNewline == true {
+                        position = NSMaxRange(ns.rangeOfComposedCharacterSequence(at: position))
+                    }
+                    continue
+                }
                 result.append(NSAttributedString(string: chosen, attributes: attributes(
                     group.map(ChipTint.group) ?? .choice, isOn: currentIsOn, isFocused: focus == .dropdown(dropdown))))
                 dropdown += 1

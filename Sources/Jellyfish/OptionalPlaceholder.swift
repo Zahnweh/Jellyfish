@@ -82,6 +82,13 @@ struct OptionalPlaceholder {
         return results
     }
 
+    /// Je Gruppe die Optionen, zu denen es einen bedingten Text gibt.
+    static func boundOptions(in text: String) -> [Int: Set<Int>] {
+        parse(in: text).compactMap(\.groupBinding).reduce(into: [:]) {
+            $0[$1.groupId, default: []].formUnion($1.includedIndices)
+        }
+    }
+
     /// Included indices → keep content; excluded → remove entire block.
     static func resolve(text: String, included: Set<Int>) -> String {
         let result = NSMutableAttributedString(string: text)
@@ -92,12 +99,19 @@ struct OptionalPlaceholder {
     /// Behält die Formatierung des Inhalts und ersetzt Stelle für Stelle,
     /// damit gleichlautende Blöcke unabhängig voneinander bleiben.
     static func resolve(in text: NSMutableAttributedString, included: Set<Int>) {
+        let blocks = parse(in: text.string)
+        let answeredGroups = Set(included.compactMap { blocks[safe: $0]?.groupBinding?.groupId })
         var position = 0
-        for (i, block) in parse(in: text.string).enumerated() {
+        for (i, block) in blocks.enumerated() {
             let found = (text.string as NSString).range(
                 of: block.rawValue, options: .literal, range: NSRange(location: position, length: text.length - position))
             guard found.location != NSNotFound else { continue }
             let contentLength = (block.content as NSString).length
+            if !included.contains(i), let group = block.groupBinding?.groupId, answeredGroups.contains(group) {
+                // Ein anderer Text der Gruppe erscheint: keine leere Zeile zurücklassen.
+                position = text.deleteLeavingNoEmptyLine(in: found)
+                continue
+            }
             if !included.contains(i) {
                 text.deleteCharacters(in: found)
                 position = found.location

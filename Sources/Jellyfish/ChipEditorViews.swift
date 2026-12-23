@@ -455,6 +455,7 @@ struct ChoiceEditorView: View {
                             ForEach($model.blocks) { blockRow($0) }
                         }
                     }
+                    ReplacesOptionHint()
                 }
                 addButton("Bedingten Text hinzufügen") { model.addBlock() }
             }
@@ -514,6 +515,14 @@ struct ChoiceEditorView: View {
         }
         .padding(10)
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Color(nsColor: Theme.border)))
+    }
+}
+
+private struct ReplacesOptionHint: View {
+    var body: some View {
+        Text("Bei diesen Optionen wird nur der bedingte Text eingefügt, nicht die Option selbst.")
+            .font(.system(size: 12)).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 }
 
@@ -621,6 +630,7 @@ struct OptionalEditorView: View {
                 if let choice = model.choice {
                     OptionToggles(options: choice.options.enumerated().map { ($0.offset, PlaceholderParser.readable($0.element)) },
                                   selection: $model.visible, tint: model.tint)
+                    ReplacesOptionHint()
                 } else if model.dependency == OptionalEditorModel.checkbox {
                     Toggle("Anfangs eingeschaltet", isOn: $model.defaultOn)
                         .toggleStyle(.switch).controlSize(.small)
