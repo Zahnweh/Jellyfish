@@ -20,6 +20,37 @@ struct StoreContents: Equatable {
                              folders: folders.filter { folderIds.contains($0.id) })
     }
 
+    /// Führt den eigenen Stand (`mine`) mit dem auf der Platte (`theirs`) zusammen, Eintrag
+    /// für Eintrag. `base` ist der letzte gemeinsame Stand. Haben beide Seiten denselben
+    /// Eintrag geändert, gilt der eigene. Eine Änderung geht vor eine Löschung.
+    static func merge(base: StoreContents, mine: StoreContents, theirs: StoreContents) -> StoreContents {
+        var merged = StoreContents(snippets: merge(base.snippets, mine.snippets, theirs.snippets),
+                                   folders: merge(base.folders, mine.folders, theirs.folders))
+        // Blieb ein Eintrag erhalten, dessen Ordner die andere Seite gelöscht hat, bleibt auch der Ordner.
+        var known = Set(merged.folders.map(\.id))
+        var needed = merged.snippets.compactMap(\.folderId) + merged.folders.compactMap(\.parentId)
+        let candidates = theirs.folders + mine.folders + base.folders
+        while let id = needed.popLast() {
+            guard !known.contains(id), let folder = candidates.first(where: { $0.id == id }) else { continue }
+            merged.folders.append(folder)
+            known.insert(id)
+            if let parent = folder.parentId { needed.append(parent) }
+        }
+        return merged
+    }
+
+    private static func merge<T: Identifiable & Equatable>(_ base: [T], _ mine: [T], _ theirs: [T]) -> [T] {
+        func byId(_ items: [T]) -> [T.ID: T] { Dictionary(items.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+        let baseById = byId(base), mineById = byId(mine), theirIds = Set(theirs.map(\.id))
+        let kept = theirs.compactMap { their -> T? in
+            let old = baseById[their.id]
+            guard let my = mineById[their.id] else { return their == old ? nil : their }  // von mir gelöscht
+            return my == old ? their : my
+        }
+        // Was nur ich habe, ist neu oder geändert. Unverändert heißt: dort gelöscht.
+        return kept + mine.filter { !theirIds.contains($0.id) && $0 != baseById[$0.id] }
+    }
+
     static func + (a: StoreContents, b: StoreContents) -> StoreContents {
         StoreContents(snippets: a.snippets + b.snippets, folders: a.folders + b.folders)
     }
@@ -103,17 +134,33 @@ struct SnippetStore {
         }
     }
 
-    func write(_ contents: StoreContents) throws {
-        try write(contents.snippets, to: snippetsURL)
-        try write(contents.folders, to: foldersURL)
+    /// Schreibt nur die Dateien, die sich gegenüber `old` geändert haben oder fehlen.
+    func write(_ contents: StoreContents, replacing old: StoreContents?) throws {
+        let fm = FileManager.default
+        if contents.snippets != old?.snippets || !fm.fileExists(atPath: snippetsURL.path) {
+            try write(contents.snippets, to: snippetsURL)
+        }
+        if contents.folders != old?.folders || !fm.fileExists(atPath: foldersURL.path) {
+            try write(contents.folders, to: foldersURL)
+        }
     }
 
     private func write<T: Encodable>(_ value: T, to url: URL) throws {
         do {
-            try JSONEncoder().encode(value).write(to: url)
+            // Atomar: Andere sehen immer die alte oder die neue Datei, nie eine halbe.
+            try JSONEncoder().encode(value).write(to: url, options: .atomic)
         } catch {
             NSLog("[Speicher] %@ nicht schreibbar: %@", url.path, String(describing: error))
             throw StoreProblem.notWritable(url, reason: error.localizedDescription)
+        }
+    }
+
+    /// Ändert sich, sobald eine der Dateien ersetzt oder überschrieben wurde.
+    var fingerprint: [String] {
+        [snippetsURL, foldersURL].map { url in
+            guard let a = try? FileManager.default.attributesOfItem(atPath: url.path) else { return "fehlt" }
+            let date = (a[.modificationDate] as? Date)?.timeIntervalSinceReferenceDate ?? 0
+            return "\(a[.systemFileNumber] ?? 0)-\(a[.size] ?? 0)-\(date)"
         }
     }
 

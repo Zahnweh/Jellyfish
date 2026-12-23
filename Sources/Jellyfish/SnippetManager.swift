@@ -14,9 +14,13 @@ class SnippetManager {
     private let supportDirectory: URL
     private let syncFolderKey = "syncFolderPath"
     private let teamFolderKey = "teamFolderPath"
-    private var isSaving = false
+    private var lastSave = Date.distantPast
+    private var externalChangePending = false
     private var personalWatcher: DispatchSourceFileSystemObject?
     private var teamWatcher: DispatchSourceFileSystemObject?
+    private var poller: DispatchSourceTimer?
+    /// Abstand, in dem nach direkt überschriebenen Dateien gesehen wird.
+    var pollInterval: TimeInterval = 5 { didSet { startPolling() } }
 
     // MARK: - Configured paths
 
@@ -51,9 +55,13 @@ class SnippetManager {
     // MARK: - Problems
 
     private struct StoreState {
-        /// Stand, der zuletzt gelesen oder geschrieben wurde.
-        var saved = StoreContents()
+        /// Letzter gemeinsamer Stand, gegen den eigene und fremde Änderungen erkannt werden.
+        var base = StoreContents()
+        /// Zuletzt gelesener oder geschriebener Dateiinhalt, `nil` ohne Dateien.
+        var disk: StoreContents?
         var problem: StoreProblem?
+
+        var isBlocked: Bool { problem?.blocksWriting ?? false }
     }
     private var personalState = StoreState()
     private var teamState = StoreState()
@@ -97,42 +105,58 @@ class SnippetManager {
 
     // MARK: - Load
 
-    /// - Parameter keepingMemory: Beim Nachladen im Betrieb bleibt der bisherige Stand
-    ///   stehen, wenn ein Speicherort gerade fehlt oder nicht lesbar ist.
-    func load(keepingMemory: Bool = false) {
-        let previous = keepingMemory ? splitMemory() : nil
-
-        let personal = read(personalStore, shared: false, state: &personalState)
-            ?? previous?.personal
-            ?? StoreContents(snippets: personalState.problem == nil ? Self.sampleSnippets() : [])
-        var team = StoreContents()
-        if let teamStore {
-            team = read(teamStore, shared: true, state: &teamState) ?? previous?.team ?? StoreContents()
-        } else {
-            teamState = StoreState()
+    func load() {
+        // Ein schon gemeldetes Problem behalten, sonst käme die Meldung doppelt.
+        personalState = StoreState(problem: personalState.problem)
+        teamState = StoreState(problem: teamFolderURL == nil ? nil : teamState.problem)
+        readStores()
+        if personalState.disk == nil, !personalState.isBlocked {
+            personalState.base = StoreContents(snippets: Self.sampleSnippets())
         }
+        let loaded = combinedBase()
+        snippets = loaded.snippets
+        folders = loaded.folders
+    }
 
-        setMemory(personal: personal, team: team)
+    private func readStores() {
+        read(personalStore, shared: false, state: &personalState)
+        if let teamStore { read(teamStore, shared: true, state: &teamState) }
+    }
+
+    /// Bei einem Fehler bleibt der bisherige Stand stehen und `state.problem` ist gesetzt.
+    private func read(_ store: SnippetStore, shared: Bool, state: inout StoreState) {
+        do {
+            let contents = try store.read()?.markingFolders(shared: shared)
+            state.disk = contents
+            if let contents { state.base = contents }
+            if state.isBlocked { state.problem = nil }
+        } catch {
+            note(error as? StoreProblem ?? .unreadable(store.snippetsURL), in: &state)
+        }
     }
 
     /// Nach einem abgebrochenen Umzug kann ein Eintrag an beiden Orten liegen. Dann zählt der im Team.
-    private func setMemory(personal: StoreContents, team: StoreContents) {
+    private func combinedBase() -> StoreContents {
+        let personal = personalState.base, team = teamState.base
         let duplicates = personal.entries(knownIn: team)
         let snippetIds = Set(duplicates.snippets.map(\.id)), folderIds = Set(duplicates.folders.map(\.id))
-        snippets = personal.snippets.filter { !snippetIds.contains($0.id) } + team.snippets
-        folders = personal.folders.filter { !folderIds.contains($0.id) } + team.folders
+        return StoreContents(snippets: personal.snippets.filter { !snippetIds.contains($0.id) },
+                             folders: personal.folders.filter { !folderIds.contains($0.id) }) + team
     }
 
-    /// `nil`, wenn es noch nichts zu lesen gibt oder das Lesen scheitert (dann ist `state.problem` gesetzt).
-    private func read(_ store: SnippetStore, shared: Bool, state: inout StoreState) -> StoreContents? {
-        do {
-            let contents = try store.read()?.markingFolders(shared: shared)
-            state = StoreState(saved: contents ?? StoreContents())
-            return contents
-        } catch {
-            note(error as? StoreProblem ?? .unreadable(store.snippetsURL), in: &state)
-            return nil
-        }
+    /// Übernimmt Änderungen aus den Dateien in den Speicher, ohne eigene zu verlieren.
+    /// Beide Orte zusammen, damit das auch gilt, während etwas zwischen ihnen umzieht.
+    private func mergeFromDisk() {
+        let base = combinedBase()
+        readStores()
+        let theirs = combinedBase()
+        guard theirs != base else { return }
+        let mine = StoreContents(snippets: snippets, folders: folders)
+        let merged = StoreContents.merge(base: base, mine: mine, theirs: theirs)
+        guard merged != mine else { return }
+        snippets = merged.snippets
+        folders = merged.folders
+        externalChangePending = true
     }
 
     /// Merkt sich das Problem und meldet es, wenn es neu ist.
@@ -149,26 +173,32 @@ class SnippetManager {
 
     private func splitMemory() -> (personal: StoreContents, team: StoreContents) {
         let sharedFolderIds = Set(folders.filter(\.isShared).map(\.id))
-        func isShared(_ s: Snippet) -> Bool { s.folderId.map(sharedFolderIds.contains) ?? false }
+        let folderIds = Set(folders.map(\.id)), teamSnippetIds = Set(teamState.base.snippets.map(\.id))
+        func isShared(_ s: Snippet) -> Bool {
+            guard let folderId = s.folderId else { return false }
+            // Ordner noch unbekannt: Die Bausteine wurden vor der Ordnerliste synchronisiert.
+            guard folderIds.contains(folderId) else { return teamSnippetIds.contains(s.id) }
+            return sharedFolderIds.contains(folderId)
+        }
         return (StoreContents(snippets: snippets.filter { !isShared($0) }, folders: folders.filter { !$0.isShared }),
                 StoreContents(snippets: snippets.filter(isShared), folders: folders.filter(\.isShared)))
     }
 
     // MARK: - Save
 
+    /// Übernimmt zuerst fremde Änderungen, damit sie nicht überschrieben werden.
     /// Wechselt ein Eintrag den Speicherort, wird er erst am Ziel geschrieben und dann an
     /// der Quelle entfernt. Scheitert das Ziel, bleibt er an der Quelle stehen.
     /// - Returns: `false`, wenn nicht alles gespeichert werden konnte.
     @discardableResult
     func save() -> Bool {
-        isSaving = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-            self?.isSaving = false
-        }
+        mergeFromDisk()
+        lastSave = Date()
+        defer { announceExternalChange() }
 
         let (personal, team) = splitMemory()
-        let leavingTeam = personal.entries(knownIn: teamState.saved).markingFolders(shared: true)
-        let leavingPersonal = team.entries(knownIn: personalState.saved).markingFolders(shared: false)
+        let leavingTeam = (teamState.disk ?? StoreContents()).entries(knownIn: personal)
+        let leavingPersonal = team.entries(knownIn: personalState.disk ?? StoreContents()).markingFolders(shared: false)
 
         var teamSaved = true
         if let teamStore { teamSaved = write(team + leavingTeam, to: teamStore, state: &teamState) }
@@ -181,11 +211,11 @@ class SnippetManager {
     }
 
     private func write(_ contents: StoreContents, to store: SnippetStore, state: inout StoreState) -> Bool {
-        if contents == state.saved { return true }
-        if let problem = state.problem, problem.blocksWriting { return false }
+        if contents == state.disk ?? StoreContents() { return true }
+        if state.isBlocked { return false }
         do {
-            try store.write(contents)
-            state = StoreState(saved: contents)
+            try store.write(contents, replacing: state.disk)
+            state = StoreState(base: contents, disk: contents)
             return true
         } catch {
             note(error as? StoreProblem ?? .notWritable(store.snippetsURL, reason: error.localizedDescription),
@@ -237,6 +267,7 @@ class SnippetManager {
         // Ohne Team-Ordner gäbe es kein Ziel: save() würde den Ordner aus der
         // persönlichen Datei nehmen und nirgends wieder ablegen.
         guard teamFolderURL != nil else { return }
+        mergeFromDisk()  // damit auch gerade erst angelegte Unterordner mitgehen
         guard let idx = folders.firstIndex(where: { $0.id == folderId }) else { return }
         let foldersBefore = folders
         let knownProblem = teamState.problem ?? personalState.problem
@@ -266,6 +297,48 @@ class SnippetManager {
             teamWatcher?.cancel()
             teamWatcher = nil
         }
+        startPolling()
+    }
+
+    /// Die Ordnerüberwachung bemerkt nur ersetzte Dateien, keine direkt überschriebenen und
+    /// keinen wieder aufgetauchten Ordner. Geprüft wird im Hintergrund, damit ein hängendes
+    /// Netzlaufwerk nicht die Texterkennung blockiert.
+    private func startPolling() {
+        let stores = [personalStore] + (teamStore.map { [$0] } ?? [])
+        var last: [[String]]?
+        let timer = DispatchSource.makeTimerSource(queue: .global(qos: .utility))
+        timer.schedule(deadline: .now() + pollInterval, repeating: pollInterval, leeway: .milliseconds(100))
+        timer.setEventHandler { [weak self] in
+            let current = stores.map(\.fingerprint)
+            guard current != last else { return }
+            last = current
+            DispatchQueue.main.async { self?.filesDidChange() }
+        }
+        timer.resume()
+        poller?.cancel()
+        poller = timer
+    }
+
+    private func filesDidChange() {
+        let wasBlocked = (personalState.isBlocked, teamState.isBlocked)
+        mergeFromDisk()
+        // Wieder erreichbar: nachholen, was in der Zwischenzeit nicht gespeichert werden konnte.
+        if (wasBlocked.0 && !personalState.isBlocked) || (wasBlocked.1 && !teamState.isBlocked) { save() }
+        announceExternalChange()
+    }
+
+    /// Die Oberfläche lädt daraufhin neu und schließt den offenen Baustein, deshalb nicht mitten im Tippen.
+    private func announceExternalChange() {
+        guard externalChangePending else { return }
+        let quietTime = Date().timeIntervalSince(lastSave)
+        guard quietTime >= 1 else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.05 - quietTime) { [weak self] in
+                self?.announceExternalChange()
+            }
+            return
+        }
+        externalChangePending = false
+        NotificationCenter.default.post(name: .snippetsDidReloadExternally, object: nil)
     }
 
     private func startWatcher(for dir: URL,
@@ -279,11 +352,7 @@ class SnippetManager {
             eventMask: .write,
             queue: .main
         )
-        s.setEventHandler { [weak self] in
-            guard let self, !self.isSaving else { return }
-            self.load(keepingMemory: true)
-            NotificationCenter.default.post(name: .snippetsDidReloadExternally, object: nil)
-        }
+        s.setEventHandler { [weak self] in self?.filesDidChange() }
         s.setCancelHandler { close(fd) }
         s.resume()
         source = s
